@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#020503">
+<title>UNISON — Web Studio</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#020503; --panel:#06100a; --panel2:#0a170e; --line:#0f3019; --line2:#1a5530; --text:#d0ffde; --dim:#8fd3a5; --faint:#4f8f64;
+    --accent:#00ff66; --accent2:#39ffd0; --ink:#00170a; --bad:#ff5c7a; --mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace; --sans:'IBM Plex Sans',system-ui,sans-serif; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.5 var(--sans); overflow:hidden; }
+  body::before { content:""; position:fixed; inset:0; pointer-events:none; z-index:50; background:repeating-linear-gradient(to bottom, rgba(255,255,255,.02) 0 1px, transparent 1px 3px); }
+  button, input, select, textarea { font:inherit; color:inherit; }
+  .app { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto 1fr auto; height:100vh; height:100dvh; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  header { display:flex; align-items:center; gap:12px; padding:10px 14px; border-bottom:1px solid var(--line); background:rgba(3,10,5,.9); }
+  header h1 { margin:0; font:600 14px var(--mono); letter-spacing:.14em; color:#e6fff0; text-shadow:0 0 10px rgba(0,255,102,.35); }
+  header h1::before { content:"> "; color:var(--accent2); }
+  header .sp { flex:1; }
+  header a { color:var(--dim); font:12.5px var(--mono); text-decoration:none; border:1px solid var(--line2); border-radius:6px; padding:6px 10px; }
+  header a:hover { color:var(--accent); border-color:var(--accent); }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; padding:10px 14px; border-bottom:1px solid var(--line); background:var(--panel); align-items:center; }
+  .bar .grp { display:flex; gap:6px; align-items:center; }
+  .btn { background:transparent; border:1px solid var(--line2); border-radius:6px; padding:7px 11px; font:12.5px var(--mono); cursor:pointer; color:var(--text); white-space:nowrap; }
+  .btn:hover { border-color:var(--accent); color:var(--accent); }
+  .btn.primary { background:var(--accent); color:var(--ink); border-color:var(--accent); }
+  .btn.primary:hover { background:#33ff85; color:var(--ink); }
+  .btn:disabled { opacity:.45; cursor:default; }
+  input[type=text], select { background:#030b06; border:1px solid var(--line2); border-radius:6px; padding:7px 10px; font:12.5px var(--mono); min-width:0; }
+  input[type=text]:focus, select:focus, textarea:focus { outline:none; border-color:var(--accent); }
+  .ask { flex:1 1 320px; display:flex; gap:6px; }
+  .ask input { flex:1; }
+  .split { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); min-height:0; min-width:0; }
+  .pane { position:relative; min-height:0; display:flex; flex-direction:column; border-right:1px solid var(--line); }
+  .pane .lab { font:11px var(--mono); letter-spacing:.14em; color:var(--faint); padding:6px 12px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
+  textarea#code { flex:1; width:100%; resize:none; border:0; background:#020804; color:#c9ffd9; font:12.5px/1.6 var(--mono); padding:12px 14px; tab-size:2; white-space:pre; overflow:auto; }
+  iframe { flex:1; width:100%; border:0; background:#fff; }
+  footer { display:flex; gap:12px; align-items:center; padding:6px 14px; border-top:1px solid var(--line); font:11.5px var(--mono); color:var(--faint); background:rgba(3,10,5,.9); }
+  footer #status { color:var(--dim); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  footer #status.bad { color:var(--bad); }
+  .tabs { display:none; }
+  label.chk { display:flex; gap:6px; align-items:center; font:12px var(--mono); color:var(--dim); white-space:nowrap; }
+  /* gate */
+  #gate { position:fixed; inset:0; z-index:100; background:var(--bg); display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; }
+  #gate .card { max-width:420px; border:1px solid var(--line2); border-radius:10px; background:var(--panel); padding:28px 22px; }
+  #gate h2 { font:600 15px var(--mono); letter-spacing:.14em; margin:0 0 10px; }
+  #gate p { color:var(--dim); margin:0 0 16px; }
+  @media (max-width:820px) {
+    .split { grid-template-columns:minmax(0,1fr); }
+    /* phones: every row wraps inside the screen */
+    header { padding:8px 10px; } header h1 { font-size:13px; } header a { padding:5px 8px; font-size:12px; }
+    .bar .grp { flex-wrap:wrap; width:100%; }
+    .bar .grp input[type=text] { flex:1 1 140px; }
+    .bar .grp select { flex:1 1 120px; max-width:100%; }
+    .ask { flex:1 1 100%; flex-wrap:wrap; } .ask input { flex:1 1 100%; } .ask select { flex:1 1 auto; }
+    .tabs { flex-wrap:wrap; }
+    .btn { padding:7px 9px; }
+    .pane .lab span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+    .tabs { display:flex; gap:6px; }
+    .split[data-view="code"] .pv { display:none; }
+    .split[data-view="preview"] .ed { display:none; }
+    .bar { padding:8px 10px; }
+  }
+</style>
+</head>
+<body>
+<div id="gate"><div class="card"><h2>WEB STUDIO</h2><p id="gate-msg">Checking your key…</p><a class="btn" href="chat.html">Back to chat</a></div></div>
+<div class="app">
+  <header>
+    <h1>WEB STUDIO</h1><span class="sp"></span>
+    <a href="chat.html">chat</a>
+  </header>
+  <div class="bar">
+    <div class="grp">
+      <button class="btn" id="newBtn" title="Start a blank page">New</button>
+      <select id="projects" title="Your saved pages"><option value="">saved pages…</option></select>
+      <button class="btn" id="saveBtn">Save</button>
+    </div>
+    <div class="grp">
+      <input type="text" id="cloneUrl" placeholder="https://site-to-clone.com" spellcheck="false" autocapitalize="off" style="width:200px">
+      <button class="btn" id="cloneBtn">Clone</button>
+      <label class="chk" title="Remove the cloned site's scripts (safer, and usually still looks right)"><input type="checkbox" id="noScripts" checked> strip scripts</label>
+    </div>
+    <div class="ask">
+      <input type="text" id="ask" placeholder="Tell UNISON what to change: make the header green, add a contact form…" spellcheck="false">
+      <select id="brain" title="Brain for edits"><option value="">main brain</option><option value="race:abl">auto-race</option></select>
+      <button class="btn primary" id="askBtn">Apply</button>
+    </div>
+    <div class="grp">
+      <button class="btn" id="undoBtn" title="Undo (Ctrl+Z outside the editor)">Undo</button>
+      <button class="btn" id="redoBtn" title="Redo">Redo</button>
+      <button class="btn" id="dlBtn">Download</button>
+      <button class="btn" id="popBtn" title="Open the preview in its own window">Pop out</button>
+      <div class="tabs"><button class="btn" id="tabCode">Code</button><button class="btn" id="tabPrev">Preview</button></div>
+    </div>
+  </div>
+  <div class="split" id="split" data-view="preview">
+    <div class="pane ed"><div class="lab"><span>HTML</span><span id="size">0 chars</span></div><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
+    <div class="pane pv"><div class="lab"><span>PREVIEW · sandboxed</span><span id="pvnote">scripts run isolated from UNISON</span></div><iframe id="pv" sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer" title="Preview"></iframe></div>
+  </div>
+  <footer><span id="status">ready</span><span id="cloudnote"></span></footer>
+</div>
+
+<script type="module">
+import { current } from "./account.js";
+const $ = (id) => document.getElementById(id);
+const store = { get(k, d) { try { const v = localStorage.getItem("unison_ws_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+                set(k, v) { try { localStorage.setItem("unison_ws_" + k, JSON.stringify(v)); } catch {} } };
+const STARTER = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New page</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #0b0d10; color: #e8eef5; display: grid; place-items: center; min-height: 100vh; }
+  main { text-align: center; padding: 32px; }
+  h1 { font-size: clamp(32px, 6vw, 56px); margin: 0 0 12px; }
+  p { color: #9fb0c0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hello</h1>
+  <p>Describe a change above and UNISON will edit this page.</p>
+</main>
+</body>
+</html>`;
+
+// ---------- owner gate: Web Studio is owner-only (the relay also refuses non-owner keys)
+let LIC = null, CLOUD = "";
+const acc = await current();
+const isOwner = acc && acc.data && ["owner", "dev"].includes(acc.data.plan);
+if (!isOwner) { $("gate-msg").textContent = acc ? "Web Studio is for the owner only." : "Sign in to the chat with your owner key first."; throw new Error("not owner"); }
+LIC = acc.key;
+try { CLOUD = String((await (await fetch("chat.json", { cache: "no-store" })).json()).cloud || "").replace(/\/+$/, ""); } catch {}
+$("gate").remove();
+if (!CLOUD) $("cloudnote").textContent = "UNISON Cloud not connected: clone and AI edits are off";
+
+// ---------- editor + sandboxed live preview
+const code = $("code"), pv = $("pv");
+let undo = [], redo = [], last = "";
+function status(t, bad) { $("status").textContent = t; $("status").classList.toggle("bad", !!bad); }
+function setCode(v, push = true) {
+  if (push && code.value && code.value !== v) { undo.push(code.value); if (undo.length > 60) undo.shift(); redo = []; }
+  code.value = v; render(); store.set("draft", v);
+}
+let timer = 0;
+function render() {
+  $("size").textContent = code.value.length.toLocaleString() + " chars";
+  clearTimeout(timer);
+  timer = setTimeout(() => { if (code.value !== last) { last = code.value; pv.srcdoc = code.value; } }, 350);
+}
+code.addEventListener("input", () => { store.set("draft", code.value); render(); });
+code.addEventListener("keydown", (e) => {
+  if (e.key === "Tab") { e.preventDefault(); const s = code.selectionStart; code.setRangeText("  ", s, code.selectionEnd, "end"); render(); }
+});
+let snapT = 0; code.addEventListener("input", () => { clearTimeout(snapT); const before = last; snapT = setTimeout(() => { if (before && before !== code.value) { undo.push(before); redo = []; } }, 1200); });
+$("undoBtn").onclick = () => { if (!undo.length) return status("nothing to undo"); redo.push(code.value); setCode(undo.pop(), false); status("undone"); };
+$("redoBtn").onclick = () => { if (!redo.length) return status("nothing to redo"); undo.push(code.value); setCode(redo.pop(), false); status("redone"); };
+document.addEventListener("keydown", (e) => {
+  if (document.activeElement === code) return;
+  if ((e.ctrlKey || e.metaKey) && e.key === "z") { e.preventDefault(); (e.shiftKey ? $("redoBtn") : $("undoBtn")).click(); }
+});
+$("newBtn").onclick = () => { setCode(STARTER); status("new page"); };
+$("tabCode").onclick = () => $("split").dataset.view = "code";
+$("tabPrev").onclick = () => $("split").dataset.view = "preview";
+
+// ---------- saved pages (this browser only)
+function drawProjects() {
+  const list = store.get("projects", {}), sel = $("projects");
+  sel.innerHTML = '<option value="">saved pages…</option>' + Object.keys(list).sort().map((n) => `<option>${n.replace(/[<&>"]/g, "")}</option>`).join("");
+}
+$("saveBtn").onclick = () => {
+  const name = (prompt("Name this page:", (code.value.match(/<title>([^<]{1,60})<\/title>/i) || [])[1] || "my page") || "").trim().slice(0, 60);
+  if (!name) return;
+  const list = store.get("projects", {}); list[name] = code.value; store.set("projects", list); drawProjects(); status("saved “" + name + "”");
+};
+$("projects").onchange = (e) => { const list = store.get("projects", {}); if (list[e.target.value] != null) { setCode(list[e.target.value]); status("opened “" + e.target.value + "”"); } e.target.value = ""; };
+
+// ---------- download + pop-out (the pop-out also stays sandboxed)
+$("dlBtn").onclick = () => {
+  const name = ((code.value.match(/<title>([^<]{1,60})<\/title>/i) || [])[1] || "page").replace(/[^\w-]+/g, "-").toLowerCase() + ".html";
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([code.value], { type: "text/html" })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000); status("downloaded " + name);
+};
+$("popBtn").onclick = () => {
+  const w = window.open("", "_blank"); if (!w) return status("allow pop-ups to use this", true);
+  w.document.write('<!DOCTYPE html><title>Preview</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><iframe sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer"></iframe>');
+  w.document.close(); w.document.querySelector("iframe").srcdoc = code.value; w.opener = null;
+};
+
+// ---------- relay helpers (owner key; the relay checks it on the server)
+async function relay(path, body) {
+  if (!CLOUD) throw new Error("UNISON Cloud isn't connected yet");
+  const r = await fetch(CLOUD + path, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + LIC }, body: JSON.stringify(body) });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || ("HTTP " + r.status)); }
+  return r;
+}
+
+// ---------- clone a page
+$("cloneBtn").onclick = async () => {
+  let u = $("cloneUrl").value.trim(); if (!u) return status("paste an address to clone", true);
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  $("cloneBtn").disabled = true; status("cloning " + u + "…");
+  try {
+    const j = await (await relay("/read", { url: u, raw: true })).json();
+    let html = j.html || "";
+    if ($("noScripts").checked) html = html.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, "");
+    const base = `<base href="${j.url.replace(/"/g, "&quot;")}">`;
+    html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + "\n" + base) : base + "\n" + html;
+    setCode(html); status("cloned " + j.url + " · " + html.length.toLocaleString() + " chars");
+  } catch (e) { status("clone failed: " + e.message, true); }
+  finally { $("cloneBtn").disabled = false; }
+};
+
+// ---------- AI edit: send the page + the request, get the whole updated page back
+$("askBtn").onclick = async () => {
+  const ask = $("ask").value.trim(); if (!ask) return status("type what to change first", true);
+  if (code.value.length > 55000) return status("this page is too big for AI edits (55,000 characters max)", true);
+  $("askBtn").disabled = true; status("UNISON is editing…");
+  const messages = [
+    { role: "system", content: "You are an expert web developer editing a single HTML file. Apply the user's change to the page. Reply with ONLY the complete updated HTML document in one ```html code block, with no explanation. Keep everything the user didn't ask to change." },
+    { role: "user", content: "Current page:\n```html\n" + code.value + "\n```\n\nChange to make: " + ask },
+  ];
+  try {
+    const r = await relay("/chat", { messages, temperature: 0.3, max_tokens: 4000, ...($("brain").value ? { model: $("brain").value } : {}) });
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "", out = "";
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true }); let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith("data:")) continue; const d = line.slice(5).trim(); if (d === "[DONE]") continue;
+        try { const j = JSON.parse(d); if (j.error) throw new Error(j.error.message || "error"); const c = j.choices && j.choices[0] && (j.choices[0].delta || j.choices[0].message); if (c && c.content) { out += c.content; status("UNISON is editing… " + out.length.toLocaleString() + " chars"); } }
+        catch (e) { if (!/JSON/.test(e.message)) throw e; }
+      }
+    }
+    const m = out.match(/```(?:html)?\s*\n([\s\S]*?)```/i);
+    let html = (m ? m[1] : out).trim();
+    if (!/<html|<!doctype|<body|<div|<main/i.test(html)) throw new Error("the reply wasn't a web page — try rephrasing");
+    setCode(html); $("ask").value = ""; status("applied: " + ask.slice(0, 80));
+  } catch (e) { status("edit failed: " + e.message, true); }
+  finally { $("askBtn").disabled = false; }
+};
+$("ask").addEventListener("keydown", (e) => { if (e.key === "Enter") $("askBtn").click(); });
+
+drawProjects();
+setCode(store.get("draft", STARTER), false);
+</script>
+</body>
+</html>

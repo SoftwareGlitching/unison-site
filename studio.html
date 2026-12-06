@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
+<meta charset="utf-8" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#020503" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex, nofollow" />
+<title>UNISON Key Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23020503'/%3E%3Ccircle cx='12' cy='16' r='7' fill='none' stroke='%2300ff66' stroke-width='2.4'/%3E%3Ccircle cx='20' cy='16' r='7' fill='none' stroke='%2339ffd0' stroke-width='2.4'/%3E%3C/svg%3E" />
+<style>
+  /* Owner-only tool. The signing key is created and kept in THIS browser, encrypted with your passphrase.
+     Nothing secret is ever sent anywhere: this page has no server. */
+  :root { --bg:#0b0a1f; --panel:#15132f; --panel2:#1c1a3b; --line:#272452; --line2:#353168; --text:#eeecff; --dim:#a6a2cf;
+    --faint:#6d6999; --accent:#9b87ff; --accent2:#4de3ff; --ink:#120b33; --ok:#5ee6a8; --bad:#ff7a8a; --warn:#ffc86b;
+    --sans:"IBM Plex Sans","Segoe UI",system-ui,-apple-system,sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+    color-scheme: dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 var(--sans);
+    padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 40px max(16px, env(safe-area-inset-left)); }
+  main { max-width:620px; margin:0 auto; display:grid; gap:16px; min-width:0; }
+  main > * { min-width:0; }
+  header { display:flex; align-items:center; gap:12px; margin:6px 0 4px; }
+  header svg { width:34px; height:34px; } header circle { fill:none; stroke-width:2.4; }
+  h1 { font-size:20px; margin:0; letter-spacing:.02em; } h2 { font-size:16px; margin:0 0 6px; }
+  p { margin:0 0 10px; color:var(--dim); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:18px; animation:rise .35s ease both; }
+  @keyframes rise { from { opacity:0; transform:translateY(8px); } }
+  @media (prefers-reduced-motion:reduce) { .card { animation:none; } }
+  label { display:block; font-size:13px; color:var(--dim); margin:10px 0 4px; }
+  input, select, textarea { width:100%; font:15px var(--sans); color:var(--text); background:var(--panel2); border:1px solid var(--line2);
+    border-radius:10px; padding:11px 12px; outline:none; }
+  input:focus, select:focus, textarea:focus { border-color:var(--accent); }
+  textarea { font:12.5px/1.45 var(--mono); min-height:84px; resize:vertical; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+  .row > * { flex:1 1 auto; min-width:0; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; } @media (max-width:460px) { .grid2 { grid-template-columns:1fr; } }
+  button { font:600 15px var(--sans); border-radius:11px; padding:12px 16px; border:1px solid var(--line2); background:transparent; color:var(--text); cursor:pointer; }
+  button.primary { background:var(--accent); color:var(--ink); border-color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  button:focus-visible, a:focus-visible { outline:3px solid var(--accent2); outline-offset:2px; }
+  .mono { font:12.5px/1.5 var(--mono); word-break:break-all; background:var(--panel2); border:1px solid var(--line2); border-radius:10px; padding:10px 12px; user-select:all; }
+  .msg { font-size:14px; margin-top:10px; } .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  .pill { display:inline-block; font-size:12px; padding:2px 9px; border-radius:999px; border:1px solid var(--line2); color:var(--dim); }
+  .pill.ok { border-color:var(--ok); color:var(--ok); } .pill.bad { border-color:var(--bad); color:var(--bad); }
+  ol { margin:0; padding-left:20px; color:var(--dim); } li { margin:4px 0; }
+  table { width:100%; border-collapse:collapse; font-size:13px; } td, th { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--faint); font-weight:600; } .scroll { overflow-x:auto; }
+  [hidden] { display:none !important; }
+
+  /* ===== matches the UNISON site: phosphor terminal ===== */
+  :root { --bg:#020503; --panel:#06100a; --panel2:#0a170e; --line:#0f3019; --line2:#1a5530; --text:#d0ffde; --dim:#8fd3a5;
+    --faint:#4f8f64; --accent:#00ff66; --accent2:#39ffd0; --ink:#00170a; --ok:#00ff66; --bad:#ff5c7a; --warn:#ffd84d; }
+  body { background:radial-gradient(900px 500px at 80% -10%, rgba(0,255,102,.08), transparent 60%), #020503; }
+  body::before { content:""; position:fixed; inset:0; pointer-events:none; z-index:50; background:repeating-linear-gradient(to bottom, rgba(255,255,255,.02) 0 1px, transparent 1px 3px); }
+  body::after { content:""; position:fixed; inset:0; pointer-events:none; z-index:-1; background-image:linear-gradient(rgba(0,255,102,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(0,255,102,.05) 1px, transparent 1px); background-size:44px 44px;
+    mask-image:radial-gradient(ellipse at 50% 20%, #000 25%, transparent 75%); -webkit-mask-image:radial-gradient(ellipse at 50% 20%, #000 25%, transparent 75%); }
+  h1, h2, label, th, .pill, summary { font-family:var(--mono); }
+  h1 { color:#e6fff0; text-shadow:0 0 14px rgba(0,255,102,.3); letter-spacing:.06em; }
+  h2::before { content:"> "; color:var(--accent2); }
+  .card { background:rgba(5,15,9,.82); border-color:var(--line); border-radius:8px; }
+  input, select, textarea { border-radius:8px; background:#030b06; }
+  button { border-radius:8px; font-family:var(--mono); }
+  button.primary { background:var(--accent); color:var(--ink); border-color:var(--accent); box-shadow:0 6px 20px rgba(0,255,102,.18); }
+  button.primary:hover { background:#33ff85; }
+  button:not(.primary):hover { border-color:var(--accent); color:var(--accent); }
+  .mono { background:#030b06; border-radius:8px; color:#b8ffd0; }
+  .pill { border-radius:6px; }
+  header svg circle { stroke:var(--accent) !important; } header svg circle:last-child, header svg .s { stroke:var(--accent2) !important; }
+
+  html, body { max-width:100%; overflow-x:hidden; }
+  body { padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-right); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="12" cy="16" r="7" stroke="#00ff66"/><circle cx="20" cy="16" r="7" stroke="#39ffd0"/></svg>
+    <div><h1>UNISON Key Studio</h1><div class="pill" id="liveState">checking…</div></div>
+  </header>
+
+  <!-- 1. no signing key yet -->
+  <section class="card" id="createCard" hidden>
+    <h2>Create your signing key</h2>
+    <p>This makes a new key pair on this device. The secret half is locked with your passphrase and never leaves this browser.
+       The public half is what UNISON uses to check license keys.</p>
+    <label for="pass1">Passphrase (12+ characters, don't forget it)</label>
+    <input id="pass1" type="password" autocomplete="new-password" />
+    <label for="pass2">Type it again</label>
+    <input id="pass2" type="password" autocomplete="new-password" />
+    <div class="row"><button class="primary" id="createBtn">Create signing key</button></div>
+    <div class="msg" id="createMsg"></div>
+    <details style="margin-top:14px"><summary style="color:var(--dim);cursor:pointer">Restore from a backup instead</summary>
+      <label for="restoreText">Paste your backup text</label>
+      <textarea id="restoreText" placeholder='{"unisonStudio":1,...}'></textarea>
+      <div class="row"><button id="restoreBtn">Restore</button></div>
+      <div class="msg" id="restoreMsg"></div>
+    </details>
+  </section>
+
+  <!-- 2. key exists, locked -->
+  <section class="card" id="unlockCard" hidden>
+    <h2>Unlock</h2>
+    <label for="passU">Passphrase</label>
+    <input id="passU" type="password" autocomplete="current-password" />
+    <div class="row"><button class="primary" id="unlockBtn">Unlock</button></div>
+    <div class="msg" id="unlockMsg"></div>
+  </section>
+
+  <!-- public key + backup (shown once a key exists) -->
+  <section class="card" id="pubCard" hidden>
+    <h2>Your public key</h2>
+    <p>Send this to Claude to switch the website and the app over to it. It's safe to share.</p>
+    <div class="mono" id="pubKey"></div>
+    <div class="row"><button id="copyPub">Copy public key</button></div>
+    <div class="msg" id="pubMsg"></div>
+    <h2 style="margin-top:18px">Backup</h2>
+    <p>Save this somewhere safe (Notes, a password manager). It's locked with your passphrase. Without it, clearing this
+       browser's data loses the key, and every license key would have to be remade.</p>
+    <div class="row"><button id="copyBackup">Copy backup text</button><button id="saveBackup">Save backup file</button></div>
+    <div class="msg" id="backupMsg"></div>
+  </section>
+
+  <!-- 3. unlocked: issue keys -->
+  <section class="card" id="issueCard" hidden>
+    <h2>Make a license key</h2>
+    <label for="to">Who it's for (name or email)</label>
+    <input id="to" placeholder="e.g. alex@example.com" />
+    <div class="grid2">
+      <div><label for="plan">Plan</label>
+        <select id="plan"><option>personal</option><option>pro</option><option>lifetime</option><option>trial</option><option>tester</option><option>dev</option><option>owner</option></select></div>
+      <div><label for="days">Expires after (days, 0 = never)</label><input id="days" type="number" min="0" value="0" inputmode="numeric" /></div>
+    </div>
+    <label for="mid">Lock to one PC (machine id, optional)</label>
+    <input id="mid" placeholder="leave empty to allow any PC" />
+    <div class="row"><button class="primary" id="mintBtn">Make key</button><button id="lockBtn">Lock</button></div>
+    <div class="msg" id="mintMsg"></div>
+    <div id="mintOut" hidden>
+      <label>License key</label>
+      <div class="mono" id="mintKey"></div>
+      <div class="row"><button id="copyKey">Copy key</button></div>
+    </div>
+  </section>
+
+  <section class="card" id="logCard" hidden>
+    <h2>Keys made on this device</h2>
+    <p>To switch a key off, send Claude its id.</p>
+    <div class="scroll"><table><thead><tr><th>Made</th><th>For</th><th>Plan</th><th>Expires</th><th>Id</th></tr></thead><tbody id="logRows"></tbody></table></div>
+    <div class="row"><button id="copyLog">Copy all keys (CSV)</button></div>
+  </section>
+
+  <section class="card">
+    <h2>How it works</h2>
+    <ol>
+      <li>Create your signing key here (one time) and save the backup.</li>
+      <li>Send the public key to Claude, who switches the site and the app to it. Old keys stop working then, so make yourself an <b>owner</b> key first.</li>
+      <li>Make keys for buyers here any time, from your phone or any browser where you've restored the backup.</li>
+    </ol>
+  </section>
+</main>
+
+<script type="module">
+const NOBLE = new URL("vendor/noble-ed25519.js", location.href).href;   // our own copy, not a CDN
+const KEY_SLOT = "unison_studio_key", LOG_SLOT = "unison_studio_log", PREFIX = "UNISON-", ITER = 310000;
+const $ = (id) => document.getElementById(id);
+const enc = new TextEncoder(), dec = new TextDecoder();
+let ed = null, priv = null;
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
+};
+const b64u = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const b64 = (b) => btoa(String.fromCharCode(...b));
+const unb64 = (t) => { t = t.replace(/-/g, "+").replace(/_/g, "/"); while (t.length % 4) t += "="; return Uint8Array.from(atob(t), (c) => c.charCodeAt(0)); };
+const say = (el, text, cls = "") => { el.className = "msg " + cls; el.textContent = text; };
+
+// Signing uses the browser's own built-in Ed25519 (WebCrypto), so no code downloaded from a CDN ever touches your
+// private key. Only very old browsers without it fall back to the pinned @noble/ed25519 library.
+const PK8 = new Uint8Array([0x30,0x2e,0x02,0x01,0x00,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x04,0x22,0x04,0x20]);
+const builtIn = {
+  utils: { randomPrivateKey: () => crypto.getRandomValues(new Uint8Array(32)) },
+  async priv(seed) { const k = new Uint8Array(48); k.set(PK8); k.set(seed, 16); return crypto.subtle.importKey("pkcs8", k, { name: "Ed25519" }, true, ["sign"]); },
+  async getPublicKeyAsync(seed) { const j = await crypto.subtle.exportKey("jwk", await builtIn.priv(seed)); return unb64(j.x); },
+  async signAsync(msg, seed) { return new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, await builtIn.priv(seed), msg)); },
+  async verifyAsync(sig, msg, pub) { const k = await crypto.subtle.importKey("raw", pub, { name: "Ed25519" }, false, ["verify"]); return crypto.subtle.verify({ name: "Ed25519" }, k, sig, msg); },
+};
+async function noble() {
+  if (ed) return ed;
+  try {
+    const t = builtIn.utils.randomPrivateKey(), m = new Uint8Array([7]);
+    if (await builtIn.verifyAsync(await builtIn.signAsync(m, t), m, await builtIn.getPublicKeyAsync(t))) return (ed = builtIn);
+  } catch {}
+  return (ed = await import(NOBLE));
+}
+async function aesKey(pass, salt) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: ITER }, base,
+                                 { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function seal(secret, pass, pub) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(pass, salt), secret));
+  return { unisonStudio: 1, pub, salt: b64(salt), iv: b64(iv), ct: b64(ct), iter: ITER, created: new Date().toISOString() };
+}
+async function open(box, pass) {
+  const key = await aesKey(pass, Uint8Array.from(atob(box.salt), (c) => c.charCodeAt(0)));
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(atob(box.iv), (c) => c.charCodeAt(0)) }, key,
+                                         Uint8Array.from(atob(box.ct), (c) => c.charCodeAt(0)));
+  return new Uint8Array(pt);
+}
+async function copy(text, el) {
+  try { await navigator.clipboard.writeText(text); say(el, "Copied.", "ok"); }
+  catch { say(el, "Couldn't copy automatically - press and hold the text above to copy it.", "warn"); }
+}
+
+async function liveCheck(pub) {
+  const pill = $("liveState");
+  try {
+    const js = await (await fetch("account.js", { cache: "no-store" })).text();
+    const live = (js.match(/LICENSE_PUBLIC_KEY\s*=\s*"([^"]+)"/) || [])[1];
+    if (!pub) { pill.textContent = "no signing key on this device"; pill.className = "pill"; return; }
+    const on = live === pub;
+    pill.textContent = on ? "live: the site checks keys with this key" : "not live yet: send the public key to Claude";
+    pill.className = "pill " + (on ? "ok" : "bad");
+  } catch { pill.textContent = pub ? "key ready" : "no signing key on this device"; pill.className = "pill"; }
+}
+
+function render() {
+  const box = store.get(KEY_SLOT, null);
+  $("createCard").hidden = !!box;
+  $("unlockCard").hidden = !box || !!priv;
+  $("pubCard").hidden = !box;
+  $("issueCard").hidden = !priv;
+  $("logCard").hidden = !store.get(LOG_SLOT, []).length;
+  if (box) $("pubKey").textContent = box.pub;
+  renderLog();
+  liveCheck(box && box.pub);
+}
+
+function renderLog() {
+  const rows = store.get(LOG_SLOT, []);
+  $("logRows").innerHTML = "";
+  for (const r of rows.slice().reverse()) {
+    const tr = document.createElement("tr");
+    for (const v of [new Date(r.iat * 1000).toLocaleDateString(), r.to, r.plan, r.exp ? new Date(r.exp * 1000).toLocaleDateString() : "never", r.id]) {
+      const td = document.createElement("td"); td.textContent = v; tr.append(td);
+    }
+    $("logRows").append(tr);
+  }
+}
+
+$("createBtn").onclick = async () => {
+  const p1 = $("pass1").value, p2 = $("pass2").value, m = $("createMsg");
+  if (p1.length < 12) return say(m, "Use at least 12 characters.", "bad");
+  if (p1 !== p2) return say(m, "The two passphrases don't match.", "bad");
+  $("createBtn").disabled = true; say(m, "Creating…");
+  try {
+    const e = await noble();
+    const secret = e.utils.randomPrivateKey();
+    const pub = b64u(await e.getPublicKeyAsync(secret));
+    const box = await seal(secret, p1, pub);
+    if (!store.set(KEY_SLOT, box)) throw new Error("This browser won't save data (private mode?). Use a normal window.");
+    priv = secret; $("pass1").value = $("pass2").value = "";
+    render(); say($("pubMsg"), "Created. Save the backup below, then send the public key to Claude.", "ok");
+  } catch (err) { say(m, String(err.message || err), "bad"); }
+  finally { $("createBtn").disabled = false; }
+};
+
+$("restoreBtn").onclick = () => {
+  const m = $("restoreMsg");
+  try {
+    const box = JSON.parse($("restoreText").value.trim());
+    if (box.unisonStudio !== 1 || !box.pub || !box.ct) throw new Error();
+    store.set(KEY_SLOT, box); render(); say($("unlockMsg"), "Backup restored. Unlock it with your passphrase.", "ok");
+  } catch { say(m, "That isn't a Key Studio backup.", "bad"); }
+};
+
+$("unlockBtn").onclick = async () => {
+  const m = $("unlockMsg"), box = store.get(KEY_SLOT, null);
+  $("unlockBtn").disabled = true; say(m, "Unlocking…");
+  try {
+    const secret = await open(box, $("passU").value);
+    const e = await noble();
+    if (b64u(await e.getPublicKeyAsync(secret)) !== box.pub) throw new Error();
+    priv = secret; $("passU").value = ""; render();
+  } catch { say(m, "Wrong passphrase.", "bad"); }
+  finally { $("unlockBtn").disabled = false; }
+};
+$("passU").addEventListener("keydown", (e) => { if (e.key === "Enter") $("unlockBtn").click(); });
+
+$("lockBtn").onclick = () => { priv = null; $("mintOut").hidden = true; render(); };
+
+$("mintBtn").onclick = async () => {
+  const m = $("mintMsg"), to = $("to").value.trim();
+  if (!priv) return say(m, "Unlock first.", "bad");
+  if (!to) return say(m, "Say who the key is for.", "bad");
+  const days = Math.max(0, parseInt($("days").value || "0", 10) || 0);
+  const now = Math.floor(Date.now() / 1000);
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
+  // same fields, order and compact JSON as Key Studio on the PC
+  const payload = { v: 1, id, to, plan: $("plan").value, iat: now, exp: days ? now + days * 86400 : null, mid: $("mid").value.trim() || null };
+  const raw = enc.encode(JSON.stringify(payload));
+  const e = await noble();
+  const sig = await e.signAsync(raw, priv);
+  if (!(await e.verifyAsync(sig, raw, unb64(store.get(KEY_SLOT).pub)))) return say(m, "Signing check failed - nothing was made.", "bad");
+  const key = PREFIX + b64u(raw) + "." + b64u(sig);
+  $("mintKey").textContent = key; $("mintOut").hidden = false;
+  const log = store.get(LOG_SLOT, []); log.push({ ...payload, key }); store.set(LOG_SLOT, log);
+  renderLog(); $("logCard").hidden = false;
+  say(m, `Made ${/^[aeiou]/.test(payload.plan) ? "an" : "a"} ${payload.plan} key for ${to}.`, "ok");
+};
+
+$("copyKey").onclick = () => copy($("mintKey").textContent, $("mintMsg"));
+$("copyPub").onclick = () => copy($("pubKey").textContent, $("pubMsg"));
+$("copyBackup").onclick = () => copy(JSON.stringify(store.get(KEY_SLOT)), $("backupMsg"));
+$("saveBackup").onclick = () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(store.get(KEY_SLOT), null, 1)], { type: "application/json" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: "unison-signing-key-backup.json" });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 3000);
+  say($("backupMsg"), "Saved (check your Downloads / Files app). It's locked with your passphrase.", "ok");
+};
+$("copyLog").onclick = () => {
+  const rows = store.get(LOG_SLOT, []);
+  const csv = ["made,for,plan,expires,id,key"].concat(rows.map((r) => [new Date(r.iat * 1000).toISOString(), r.to, r.plan,
+    r.exp ? new Date(r.exp * 1000).toISOString() : "never", r.id, r.key].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))).join("\n");
+  copy(csv, $("mintMsg"));
+};
+
+render();
+</script>
+</body>
+</html>

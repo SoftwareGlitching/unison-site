@@ -552,6 +552,14 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:300;
 .projrow:hover{border-color:var(--amber-line)}
 .projul{font:12px var(--mono);margin:8px 0 12px 18px;color:var(--body)}
 .projbar .fn{color:#39ffd0}
+/* phones: tools in a row on top, the message field gets the full width underneath */
+@media(max-width:600px){
+  #box{flex-wrap:wrap;align-items:center;row-gap:4px;padding:6px 6px 6px 8px}
+  #box::before{display:none}
+  #box .cbtn{width:34px;height:34px;order:0}
+  #prompt{order:2;flex:1 1 calc(100% - 60px);min-width:0;padding-left:4px}
+  #send,#stopbtn{order:3}
+}
 </style>
 </head>
 <body>

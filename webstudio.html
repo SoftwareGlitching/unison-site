@@ -78,6 +78,23 @@
   .pane.pv { box-shadow:inset 0 0 0 1px rgba(0,255,102,.15); }
   body::after { content:""; position:fixed; inset:0; pointer-events:none; z-index:60; background:radial-gradient(ellipse at 50% 45%, transparent 60%, rgba(0,0,0,.45)); animation:wscrt 6s steps(1) infinite; }
   @keyframes wscrt { 0%,100% { opacity:1; } 48% { opacity:.8; } 49% { opacity:1; } }
+  footer { flex-wrap:wrap; }
+  .btn.sm { padding:4px 8px; font-size:11px; }
+  #logN { color:var(--accent); font-weight:600; } #logN.bad { color:var(--bad); }
+  #warn { padding:8px 14px; background:rgba(255,92,122,.12); border-top:1px solid var(--bad); color:#ffd0da; font:12px/1.5 var(--mono); }
+  #panel { position:fixed; left:0; right:0; bottom:0; z-index:85; height:62vh; height:62dvh; display:none; flex-direction:column; background:#020804; border-top:1px solid var(--accent);
+    box-shadow:0 -20px 50px rgba(0,0,0,.6); padding-bottom:env(safe-area-inset-bottom); }
+  #panel.on { display:flex; animation:pup .25s cubic-bezier(.2,.9,.3,1.1); }
+  @keyframes pup { from { transform:translateY(30px); opacity:0; } }
+  #panel .pbar { display:flex; gap:6px; align-items:center; padding:8px 10px; border-bottom:1px solid var(--line2); flex-wrap:wrap; font:12px var(--mono); }
+  #panel .sp { flex:1; }
+  #pBody { flex:1; overflow:auto; padding:8px 12px; font:12px/1.55 var(--mono); }
+  .le { padding:3px 0; border-bottom:1px dashed rgba(15,48,25,.8); word-break:break-word; }
+  .le time { color:var(--faint); margin-right:6px; } .le.warn { color:#ffd27a; } .le.error { color:var(--bad); } .le.page { color:#9fd8ff; } .le.ok { color:var(--accent); }
+  #pBody h3 { font:600 12px var(--mono); letter-spacing:.12em; color:var(--accent2); margin:14px 0 6px; }
+  #pBody li { margin:3px 0 3px 18px; } #pBody ol li { margin-left:0; } #pBody p { margin:6px 0; color:var(--dim); }
+  .tag { display:inline-block; border:1px solid var(--line2); border-radius:5px; padding:0 6px; margin:2px 4px 2px 0; }
+  .tag.bad { border-color:var(--bad); color:var(--bad); } .tag.good { border-color:var(--accent); color:var(--accent); }
   /* gate */
   #gate { position:fixed; inset:0; z-index:100; background:var(--bg); display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; }
   #gate .card { max-width:420px; border:1px solid var(--line2); border-radius:10px; background:var(--panel); padding:28px 22px; }
@@ -146,8 +163,13 @@
     <div class="pane ed"><div class="lab"><span>HTML</span><span id="size">0 chars</span></div><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
     <div class="pane pv"><div class="lab"><span>PREVIEW · sandboxed</span><span id="pvnote">scripts run isolated from UNISON</span></div><iframe id="pv" sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer" title="Preview"></iframe></div>
   </div>
-  <footer><span id="status">ready</span><span id="capinfo"></span><span id="cloudnote"></span></footer>
+  <div id="warn" hidden></div>
+  <footer><span id="status">ready</span><span id="capinfo"></span><span id="cloudnote"></span>
+    <button class="btn sm" id="logBtn" title="What happened, step by step">Log <b id="logN">0</b></button>
+    <button class="btn sm" id="repBtn" title="What was captured, what's missing, and why">Report</button>
+    <button class="btn sm" id="helpBtn" title="What to tap, in order">Help</button></footer>
 </div>
+<div id="panel" aria-hidden="true"><div class="pbar"><b id="pTitle">Log</b><span class="sp"></span><span id="pTools"></span><button class="btn sm" id="pClose">Close</button></div><div id="pBody"></div></div>
 <!-- full-window browser, like Safari: every page you open here is captured too -->
 <div id="browser" aria-hidden="true">
   <div class="bbar">
@@ -205,11 +227,26 @@ LIC = acc.key;
 try { CLOUD = String((await (await fetch("chat.json", { cache: "no-store" })).json()).cloud || "").replace(/\/+$/, ""); } catch {}
 $("gate").remove();
 if (!CLOUD) $("cloudnote").textContent = "UNISON Cloud not connected: clone and AI edits are off";
+// ---------- log: every step, what failed and why (tap Log)
+const LOG = []; let logErr = 0;
+function log(level, msg) {
+  LOG.push({ t: new Date().toLocaleTimeString(), level, msg: String(msg).slice(0, 600) }); if (LOG.length > 800) LOG.shift();
+  if (level === "error") logErr++;
+  $("logN").textContent = LOG.length; $("logN").classList.toggle("bad", logErr > 0);
+  if ($("panel").classList.contains("on") && $("pTitle").textContent === "Log") drawLog();
+}
+function warnBar(t) { $("warn").hidden = !t; $("warn").textContent = t || ""; }
+let CLOUD_FEATURES = [];
+if (CLOUD) fetch(CLOUD + "/", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+  CLOUD_FEATURES = j.features || [];
+  if (!CLOUD_FEATURES.includes("asset")) { warnBar("UNISON Cloud is out of date: pages can be cloned, but their files (CSS, scripts, images) can't be captured. Re-paste worker.js in Cloudflare (setup guide, Step 1), then reload this page."); log("error", "UNISON Cloud is an older version without the file fetcher (/asset). Update worker.js."); }
+  else log("ok", "UNISON Cloud " + (j.version || "") + " connected · features: " + CLOUD_FEATURES.join(", "));
+}).catch(() => log("error", "Couldn't reach UNISON Cloud at " + CLOUD));
 
 // ---------- editor + sandboxed live preview
 const code = $("code"), pv = $("pv");
 let undo = [], redo = [], last = "";
-function status(t, bad) { $("status").textContent = t; $("status").classList.toggle("bad", !!bad); }
+function status(t, bad) { $("status").textContent = t; $("status").classList.toggle("bad", !!bad); if (typeof log === "function") log(bad ? "error" : "info", t); }
 function setCode(v, push = true) {
   if (push && code.value && code.value !== v) { undo.push(code.value); if (undo.length > 60) undo.shift(); redo = []; }
   code.value = v; render(); store.set("draft", v);
@@ -257,19 +294,29 @@ $("dlBtn").onclick = () => {
 async function relay(path, body) {
   if (!CLOUD) throw new Error("UNISON Cloud isn't connected yet");
   const r = await fetch(CLOUD + path, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + LIC }, body: JSON.stringify(body) });
-  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || ("HTTP " + r.status)); }
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404 && path === "/asset") { warnBar("UNISON Cloud is out of date: re-paste worker.js (setup guide, Step 1) so files can be captured."); throw new Error("UNISON Cloud has no file fetcher yet (update worker.js)"); }
+    throw new Error(j.error || ("HTTP " + r.status));
+  }
   return r;
 }
 
 // ---------- site capture: clone a page, then every page you open and every file they load joins that site's dump
 const bv = $("bv");
-const NAV_JS = "(function(){var P=function(m){try{parent.postMessage(m,'*')}catch(e){}};"
- + "document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href')||'';if(!h||h.charAt(0)==='#'||/^(javascript|mailto|tel|sms):/i.test(h))return;e.preventDefault();P({unisonNav:a.href});},true);"
- + "document.addEventListener('submit',function(e){var f=e.target;if(String(f.method||'get').toLowerCase()!=='get')return;e.preventDefault();try{var u=new URL(f.getAttribute('action')||'',document.baseURI);new FormData(f).forEach(function(v,k){if(typeof v==='string')u.searchParams.set(k,v)});P({unisonNav:u.href});}catch(x){}},true);"
+const NAV_JS = "(function(){var P=function(m){try{parent.postMessage(m,'*')}catch(e){}};var L=function(l,t){P({unisonLog:[l,String(t).slice(0,400)]})};"
+ + "function A(e){var p=e.composedPath?e.composedPath():[];for(var i=0;i<p.length;i++){var n=p[i];if(n&&n.tagName&&/^(A|AREA)$/.test(n.tagName)&&n.getAttribute&&n.getAttribute('href')!=null)return n;}return e.target&&e.target.closest?e.target.closest('a[href],area[href]'):null}"
+ + "document.addEventListener('click',function(e){var a=A(e);if(!a)return;var h=a.getAttribute('href')||'';if(!h||h.charAt(0)==='#'||/^(javascript|mailto|tel|sms):/i.test(h))return;e.preventDefault();e.stopPropagation();P({unisonNav:a.href});},true);"
+ + "document.addEventListener('submit',function(e){var f=e.target;e.preventDefault();if(String(f.method||'get').toLowerCase()!=='get'){L('warn','a form tried to send data (POST): forms that send data only work on the live site');return;}try{var u=new URL(f.getAttribute('action')||'',document.baseURI);new FormData(f).forEach(function(v,k){if(typeof v==='string')u.searchParams.set(k,v)});P({unisonNav:u.href});}catch(x){}},true);"
+ + "try{window.open=function(u){if(u){try{P({unisonNav:new URL(u,document.baseURI).href})}catch(e){}}return null};}catch(e){}"
+ + "['pushState','replaceState'].forEach(function(k){var o=history[k];history[k]=function(s,t,u){if(u!=null){try{P({unisonRoute:new URL(u,document.baseURI).href})}catch(e){}}try{return o.apply(this,arguments)}catch(e){}}});"
  + "var seen={},buf=[],t=0;function rep(u){if(!u||seen[u]||!/^https?:/i.test(u))return;seen[u]=1;buf.push(u);clearTimeout(t);t=setTimeout(function(){P({unisonRes:buf.splice(0,400)})},400)}"
  + "try{new PerformanceObserver(function(l){l.getEntries().forEach(function(e){rep(e.name)})}).observe({type:'resource',buffered:true})}catch(e){}"
- + "var F=window.fetch;if(F)window.fetch=function(i,o){try{rep(new URL(typeof i==='string'?i:i.url,document.baseURI).href)}catch(e){}return F.apply(this,arguments)};"
- + "var O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){try{rep(new URL(u,document.baseURI).href)}catch(e){}return O.apply(this,arguments)};})();";
+ + "var F=window.fetch;if(F)window.fetch=function(i,o){var u='';try{u=new URL(typeof i==='string'?i:i.url,document.baseURI).href;rep(u)}catch(e){}return F.apply(this,arguments).catch(function(err){L('warn','the page asked for data and the site refused it here (CORS): '+u);throw err})};"
+ + "var O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){try{rep(new URL(u,document.baseURI).href)}catch(e){}return O.apply(this,arguments)};"
+ + "window.addEventListener('error',function(e){var n=e.target;if(n&&n!==window&&(n.src||n.href)){L('warn','failed to load '+(n.src||n.href))}else if(e.message){L('error','script error: '+e.message+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''))}},true);"
+ + "window.addEventListener('unhandledrejection',function(e){L('error','script error: '+(e.reason&&e.reason.message||e.reason))});"
+ + "var CE=console.error;console.error=function(){try{L('error','console: '+[].slice.call(arguments).map(String).join(' '))}catch(e){}return CE.apply(console,arguments)};})();";
 const SCRIPT_OPEN = "<scr" + "ipt>", SCRIPT_CLOSE = "</scr" + "ipt>";
 const MAX_FILES = 2500;
 let SITE = null, CUR = "";          // SITE = { origin, host, files: Map(key -> record) }
@@ -329,7 +376,7 @@ function drawSites() {
 }
 async function openSite(origin, keep) {
   if (SITE && SITE.origin === origin) return;
-  SITE = { origin, host: new URL(origin).hostname, files: new Map() };
+  SITE = { origin, host: new URL(origin).hostname, files: new Map(), failed: new Map() };
   queue.length = 0; pending.clear();
   if (!keep) for (const r of (await loadSite(origin)) || []) SITE.files.set(r.key, r);
   const list = store.get("sites", []); if (!list.includes(origin)) { list.unshift(origin); store.set("sites", list.slice(0, 30)); }
@@ -338,13 +385,24 @@ async function openSite(origin, keep) {
 function save(r) { SITE.files.set(r.key, r); putRec(r); info(); }
 
 async function relayJSON(path, body) { return (await relay(path, body)).json(); }
+function why(msg) {
+  const m = String(msg);
+  if (/HTTP (403|503)/.test(m)) return m + " · the site blocks automated visitors (bot protection like Cloudflare or Akamai). It can't be captured through UNISON Cloud.";
+  if (/HTTP 429/.test(m)) return m + " · the site is rate-limiting: wait a minute, then Retry failed.";
+  if (/HTTP 40[17]/.test(m)) return m + " · this needs a login. Pages behind a login can't be captured.";
+  if (/HTTP 404/.test(m)) return m + " · that address doesn't exist on the site.";
+  if (/timed out/i.test(m)) return m + " · the site was too slow (10-15 s limit). Retry failed may work.";
+  if (/isn't allowed/i.test(m)) return m + " · private or local addresses are refused for safety.";
+  if (/over 10 MB/i.test(m)) return m + " · files over 10 MB are skipped.";
+  return m;
+}
 async function capturePage(u, show) {
   let key = normKey(u);
   if (!SITE.files.has(key) || !SITE.files.get(key).page) {
     status("capturing " + u + " …"); progress(true);
     let j;
     try { j = await relayJSON("/read", { url: u, raw: true }); }
-    catch (e) { progress(false); if (/isn't a web page/i.test(e.message)) { want(u); status("that's a file, not a page: added to the dump"); return null; } throw e; }
+    catch (e) { progress(false); if (/isn't a web page/i.test(e.message)) { want(u); status("that's a file, not a page: added to the dump"); return null; } SITE.failed.set(normKey(u), why(e.message)); throw new Error(why(e.message)); }
     const fk = normKey(j.url);
     const rec = { id: SITE.origin + "|" + fk, site: SITE.origin, key: fk, url: j.url, page: true, type: "text/html", title: j.title || "", text: j.html || "" };
     rec.path = localPath(j.url, true);
@@ -352,7 +410,8 @@ async function capturePage(u, show) {
     if (fk !== key) SITE.files.set(key, rec);            // the address redirected: both names lead here
     key = fk;
     discoverHTML(rec.text, j.url);
-    drawPages(); progress(false);
+    drawPages(); progress(false); SITE.failed.delete(key);
+    const a = analyze(rec); log("ok", "captured page " + rec.path + " · " + Math.round(rec.text.length / 1024) + " KB" + (a.notes.length ? " · " + a.notes.join(" · ") : ""));
   }
   if (show) showPage(key);
   return key;
@@ -372,6 +431,7 @@ function previewHTML(html) {
   if (!CUR || !SITE) return html;
   const r = SITE.files.get(CUR);
   let h = $("noScripts").checked ? html.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, "") : html;
+  h = h.replace(/<meta[^>]+http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi, "").replace(/<base\b[^>]*>/gi, "");   // the page's own rules would block tap tracking
   const inject = `<base href="${(r ? r.url : CUR).replace(/"/g, "&quot;")}">` + SCRIPT_OPEN + NAV_JS + SCRIPT_CLOSE;
   return /<head[^>]*>/i.test(h) ? h.replace(/<head[^>]*>/i, (m) => m + inject) : inject + h;
 }
@@ -423,7 +483,7 @@ function want(u) {
 function pump() {
   while (active < 6 && queue.length) {
     const u = queue.shift(), site = SITE; active++; info();
-    fetchFile(u, site).catch(() => {}).finally(() => { active--; pending.delete(normKey(u)); info(); if (!queue.length && !active) status("all files captured · tap Site .zip to download the whole site"); else pump(); });
+    fetchFile(u, site).then(() => site.failed.delete(normKey(u))).catch((e) => { site.failed.set(normKey(u), why(e.message)); log("warn", "file failed: " + u + " · " + why(e.message)); }).finally(() => { active--; pending.delete(normKey(u)); info(); if (!queue.length && !active) status("all files captured · tap Site .zip to download the whole site"); else pump(); });
   }
 }
 async function fetchFile(u, site) {
@@ -441,7 +501,7 @@ async function fetchFile(u, site) {
 }
 
 // ---------- browsing: links clicked in either preview are captured and opened
-let hist = [], hi = -1;
+let hist = [], hi = -1, pageLogs = 0;
 async function navigate(u, push = true) {
   let x; try { x = new URL(u); } catch { return; }
   if (!SITE) { await openSite(x.origin); }
@@ -452,15 +512,20 @@ async function navigate(u, push = true) {
   try {
     const key = await capturePage(x.href, true);
     if (key && push) { hist = hist.slice(0, hi + 1); hist.push(key); hi = hist.length - 1; }
-  } catch (e) { progress(false); status("couldn't open " + u + ": " + e.message, true); }
+  } catch (e) { progress(false); status("couldn't capture " + u + ": " + e.message, true); }
 }
 window.addEventListener("message", (e) => {
   if (e.source !== pv.contentWindow && e.source !== bv.contentWindow) return;
   const d = e.data || {};
-  if (typeof d.unisonNav === "string" && d.unisonNav.length < 3000) navigate(d.unisonNav);
+  if (typeof d.unisonNav === "string" && d.unisonNav.length < 3000) { log("info", "tapped a link → " + d.unisonNav); navigate(d.unisonNav); }
+  if (typeof d.unisonRoute === "string" && d.unisonRoute.length < 3000) { log("warn", "the page changed its address by script (app-style site): capturing " + d.unisonRoute); navigate(d.unisonRoute); }
+  if (Array.isArray(d.unisonLog) && pageLogs++ < 300) log(d.unisonLog[0] === "error" ? "error" : "page", "page: " + d.unisonLog[1]);
   if (Array.isArray(d.unisonRes)) d.unisonRes.slice(0, 400).forEach((u) => typeof u === "string" && u.length < 3000 && want(u));   // the site's own traffic
 });
 function progress(on) { $("bProg").classList.toggle("on", !!on); }
+[pv, bv].forEach((f) => { let n = 0; f.addEventListener("load", () => { n++; if (f.dataset.expect === "1") { f.dataset.expect = ""; return; } if (CUR && n > 1) log("warn", "the page sent the preview somewhere by itself (a script redirect). That page is the live site and isn't captured: open it with the address bar instead."); }); });
+const _srcdoc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "srcdoc");
+[pv, bv].forEach((f) => Object.defineProperty(f, "srcdoc", { set(v) { f.dataset.expect = "1"; _srcdoc.set.call(f, v); }, get() { return _srcdoc.get.call(f); } }));
 $("popBtn").onclick = () => { $("browser").classList.add("on"); $("browser").setAttribute("aria-hidden", "false"); bv.srcdoc = previewHTML(code.value); $("bUrl").value = CUR ? SITE.files.get(CUR).url : "page you're editing"; };
 $("bClose").onclick = () => { $("browser").classList.remove("on"); $("browser").setAttribute("aria-hidden", "true"); bv.srcdoc = ""; };
 $("bBack").onclick = () => { if (hi > 0) { hi--; showPage(hist[hi]); } };
@@ -486,6 +551,82 @@ $("forgetBtn").onclick = async () => {
   if (!confirm("Delete everything captured from " + SITE.host + " on this device?")) return;
   await dropSite(SITE.origin); store.set("sites", store.get("sites", []).filter((o) => o !== SITE.origin));
   status("forgot " + SITE.host); SITE = null; CUR = ""; drawSites(); drawPages(); info();
+};
+
+// ---------- report: what's on the page, what was captured, what's missing and why
+function analyze(r) {
+  const h = r.text || "", notes = [], low = h.toLowerCase();
+  const scripts = (h.match(/<script\b/gi) || []).length, ext = (h.match(/<script[^>]+src=/gi) || []).length;
+  const text = h.replace(/<(script|style|noscript|template|svg)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const fw = [/id=["']__next["']|_next\/static/i.test(h) && "Next.js", /__NUXT__|_nuxt\//i.test(h) && "Nuxt", /data-reactroot|react-dom/i.test(h) && "React", /ng-version|ng-app/i.test(h) && "Angular",
+    /data-v-[0-9a-f]{6}|vue(\.runtime)?(\.min)?\.js/i.test(h) && "Vue", /svelte/i.test(low) && "Svelte", /wp-content|wp-includes/i.test(h) && "WordPress", /cdn\.shopify|shopify/i.test(h) && "Shopify",
+    /wix\.com|wixstatic/i.test(h) && "Wix", /squarespace/i.test(low) && "Squarespace"].filter(Boolean);
+  const appShell = text.length < 300 && scripts > 0 && /id=["'](root|app|__next|__nuxt)["']/i.test(h);
+  if (appShell) notes.push("app-style page: its content is built by scripts, so the captured copy may look empty until scripts run");
+  if (/challenge-platform|cf-chl|captcha|are you a robot|access denied/i.test(low) && text.length < 2000) notes.push("looks like a bot check / block page, not the real site");
+  const post = (h.match(/<form[^>]*method=["']?post/gi) || []).length; if (post) notes.push(post + " form(s) that send data: those only work on the live site");
+  return { scripts, ext, textLen: text.length, fw, appShell, post, notes };
+}
+function drawLog() {
+  $("pBody").innerHTML = LOG.length ? LOG.slice().reverse().map((e) => `<div class="le ${e.level}"><time>${e.t}</time>${e.msg.replace(/[<&>]/g, (c) => ({ "<": "&lt;", "&": "&amp;", ">": "&gt;" })[c])}</div>`).join("") : "<p>Nothing yet.</p>";
+}
+function openPanel(title, tools) {
+  $("pTitle").textContent = title;
+  $("pTools").innerHTML = ["Log", "Report", "Help"].filter((t) => t !== title).map((t) => `<button class="btn sm" data-ptab="${t}">${t}</button>`).join("") + (tools || "");
+  $("pTools").querySelectorAll("[data-ptab]").forEach((b) => b.onclick = () => $({ Log: "logBtn", Report: "repBtn", Help: "helpBtn" }[b.dataset.ptab]).click());
+  $("panel").classList.add("on"); $("panel").setAttribute("aria-hidden", "false");
+}
+$("pClose").onclick = () => { $("panel").classList.remove("on"); $("panel").setAttribute("aria-hidden", "true"); };
+$("logBtn").onclick = () => {
+  openPanel("Log", '<button class="btn sm" id="lgCopy">Copy</button><button class="btn sm" id="lgClear">Clear</button><button class="btn sm" id="lgRetry">Retry failed</button><button class="btn sm" id="lgAI">AI: fix what\'s broken</button>');
+  drawLog();
+  $("lgCopy").onclick = () => navigator.clipboard.writeText(LOG.map((e) => e.t + " [" + e.level + "] " + e.msg).join("\n")).then(() => status("log copied"), () => status("couldn't copy", true));
+  $("lgClear").onclick = () => { LOG.length = 0; logErr = 0; $("logN").textContent = "0"; $("logN").classList.remove("bad"); drawLog(); };
+  $("lgRetry").onclick = retryFailed; $("lgAI").onclick = aiFix;
+};
+const esc2 = (t) => String(t).replace(/[<&>"]/g, (c) => ({ "<": "&lt;", "&": "&amp;", ">": "&gt;", '"': "&quot;" })[c]);
+$("repBtn").onclick = () => {
+  openPanel("Report", '<button class="btn sm" id="rpRetry">Retry failed</button><button class="btn sm" id="rpAI">AI: fix what\'s broken</button>');
+  $("rpRetry").onclick = retryFailed; $("rpAI").onclick = aiFix;
+  if (!SITE) { $("pBody").innerHTML = "<p>Clone a site first (paste its address, tap Clone).</p>"; return; }
+  const recs = [...new Set(SITE.files.values())], pages = recs.filter((r) => r.page), files = recs.filter((r) => !r.page);
+  const byType = {}; files.forEach((r) => { const k = /css/.test(r.type) ? "styles" : /javascript|ecmascript/.test(r.type) || /\.m?js$/i.test(r.path) ? "scripts" : /^image\//.test(r.type) ? "images" : /font/.test(r.type) || /\.(woff2?|ttf|otf)$/i.test(r.path) ? "fonts" : /json/.test(r.type) ? "data" : "other"; byType[k] = (byType[k] || 0) + 1; });
+  const cur = CUR && SITE.files.get(CUR), a = cur ? analyze(cur) : null;
+  const linksNotCaptured = new Set(); pages.forEach((r) => pageLinks(r.text, r.url).forEach((l) => { try { const x = new URL(l); x.hash = ""; if (sameSite(x.hostname, SITE.host) && !SITE.files.has(x.href) && !/\.(pdf|zip|png|jpe?g|gif|webp|svg|mp4|css|js)$/i.test(x.pathname)) linksNotCaptured.add(x.href); } catch {} }));
+  const ext = [...new Set(files.filter((r) => r.path.startsWith("_ext/")).map((r) => r.path.split("/")[1]))];
+  $("pBody").innerHTML = `<h3>${esc2(SITE.host)}</h3><p>${pages.length} page(s) · ${files.length} file(s): ${Object.entries(byType).map(([k, v]) => '<span class="tag good">' + v + " " + k + "</span>").join("") || "none yet"}</p>
+    ${a ? `<h3>THIS PAGE</h3><p>${a.fw.length ? "Built with: " + a.fw.map((f) => '<span class="tag">' + esc2(f) + "</span>").join("") : "No big framework detected."} ${a.scripts} script(s), ${a.ext} from files.</p>${a.notes.map((n) => '<p class="le warn">' + esc2(n) + "</p>").join("")}` : ""}
+    <h3>MISSED (${SITE.failed.size})</h3>${SITE.failed.size ? "<ul>" + [...SITE.failed].slice(0, 80).map(([u, w]) => "<li>" + esc2(u) + "<br><small>" + esc2(w) + "</small></li>").join("") + "</ul>" : "<p>Nothing failed.</p>"}
+    <h3>PAGES NOT CAPTURED YET (${linksNotCaptured.size})</h3>${linksNotCaptured.size ? "<p>Links on captured pages you haven't opened. Tap Crawl to get them, or tap them in the preview.</p><ul>" + [...linksNotCaptured].slice(0, 40).map((u) => "<li>" + esc2(u) + "</li>").join("") + "</ul>" : "<p>None: every linked page is captured.</p>"}
+    ${ext.length ? "<h3>FROM OTHER SITES</h3><p>" + ext.map((h) => '<span class="tag">' + esc2(h) + "</span>").join("") + " (fonts, CDNs: captured into _ext/)</p>" : ""}
+    <h3>WHAT WON'T WORK OFFLINE</h3><ul><li>Logins, accounts, checkout and forms that send data.</li><li>Live data the site loads from its servers that you didn't trigger while browsing (open more pages and tap around to capture it).</li>${a && a.appShell ? "<li>This is an app-style site: open each screen in the preview so its data is captured.</li>" : ""}<li>Sites with bot protection (they answer 403/503) can't be captured at all.</li></ul>`;
+};
+function retryFailed() {
+  if (!SITE || !SITE.failed.size) return status("nothing to retry");
+  const list = [...SITE.failed.keys()]; SITE.failed.clear();
+  list.forEach((u) => { const r = SITE.files.get(u); if (!r) { pending.delete(u); want(u); } });
+  status("retrying " + list.length + " file(s)…");
+}
+function aiFix() {
+  if (!CUR) return status("open a captured page first", true);
+  const errs = LOG.filter((e) => e.level === "error" || e.level === "warn").slice(-25).map((e) => "- " + e.msg).join("\n");
+  const missed = SITE ? [...SITE.failed].slice(0, 20).map(([u, w]) => "- " + u + " (" + w + ")").join("\n") : "";
+  $("ask").value = "Make this captured page work on its own as a static site. Keep its look. Fix or remove what breaks: scripts that error, references to files that failed, anything that needs the live server. Problems seen:\n" + (errs || "- none logged") + (missed ? "\nFiles that couldn't be captured:\n" + missed : "");
+  $("pClose").click(); $("askBtn").click();
+}
+$("helpBtn").onclick = () => {
+  openPanel("Help");
+  $("pBody").innerHTML = `<h3>CAPTURE A WHOLE SITE</h3><ol style="margin-left:18px">
+    <li><b>Clone</b>: paste the site's address (example.com) and tap Clone. The first page and its files are captured.</li>
+    <li><b>Browse</b>: tap links in the Preview (or tap <b>Full window</b> for a Safari-style view). Every page you open and every file it loads joins the dump. Leave <b>strip scripts</b> off so menus and data load too.</li>
+    <li><b>Crawl</b>: follows the site's links for you (the number box is the page limit, 1-300).</li>
+    <li><b>Report</b>: shows what was captured, what failed and why, and pages you haven't opened yet. <b>Retry failed</b> tries the misses again.</li>
+    <li><b>Log</b>: every step, plus errors from inside the page. <b>Copy</b> it to share, <b>AI: fix what's broken</b> asks UNISON to repair the page.</li>
+    <li><b>Site .zip</b>: downloads everything, links rewritten to the local copies. On a computer run START-windows.bat or START-mac.command, or upload the folder to any host.</li></ol>
+    <h3>WORKS WELL</h3><p>Normal websites: business sites, blogs, portfolios, docs, landing pages, WordPress, most shops' public pages.</p>
+    <h3>PARTLY</h3><p>App-style sites (React, Next.js, Vue, Angular): pages you open are captured, but screens that load data by script only work offline for data you triggered while browsing. Tap around every screen you want.</p>
+    <h3>WON'T WORK</h3><p>Sites with bot protection (Cloudflare checks, Akamai: Report shows 403/503), anything behind a login, payments, forms that send data, live video/streams, and private or local addresses.</p>
+    <h3>IF NOTHING HAPPENS WHEN YOU TAP</h3><p>Check the red bar at the bottom (UNISON Cloud out of date → re-paste worker.js), then open Log. If the page changes screens by script, Log says so and Web Studio captures that address for you.</p>`;
 };
 
 // ---------- crawl: follow the site's links for you

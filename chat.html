@@ -828,6 +828,7 @@ const isVision = n => VISION_RX.test(String(n));
 function modelTag(n){
   n = String(n);
   if(/^(race|horde):abl$/.test(n) || /abliterat|heretic|hauhau|orcacyber/i.test(n)) return 'ABLITERATED';
+  if(n === 'base') return 'UNCENSORED';
   if(VISION_RX.test(n)) return 'VISION';
   if(/dolphin|venice|uncens|cydonia|drummer|mytho|noromaid|pygmalion|metharme|airoboros|toppy|unslop|stheno|lumimaid|magnum|erebus|whiterabbit/i.test(n)) return 'UNCENSORED';
   if(/hermes/i.test(n)) return 'LOW REFUSAL';
@@ -882,6 +883,8 @@ const isMainLocal = n => /dolphin-mistral/i.test(n);
 /* Owner-only test models from other hosts (UNISON Cloud relay needs that host's secret). "<host>:<model id>" */
 const OWNER_EXTRAS = [
   // Trusted only: open weights recorded in models/TRUSTED.md. (Closed / unverified hosts are off by policy.)
+  // Owner rule: abliterated or no-refusal (uncensored) models only, plus top picks for coding or pentesting.
+  ['base', 'UNISON base · what members get (Dolphin Venice 24B, uncensored)'],
   ['race:abl', '⚡ Fastest Uncensored — Auto-Race (trusted open-weight brains)'],
   ['orca:orca/orcacyber-flash-1.0', '★ best coding · 🛡 pentest · DeepSeek V4.1 Flash Abliterated · 748B · text + vision · OrcaRouter (paid)'],
   ['orca:orca/orcacyber-qwen3.8-flash-next', '★ coding · 🛡 pentest · Qwen3.8 Flash Next Abliterated · 177B MoE · text + vision · OrcaRouter (paid)'],
@@ -893,11 +896,10 @@ const OWNER_EXTRAS = [
   ['feather:cognitivecomputations/Dolphin3.0-Mistral-24B', 'Featherless'],
   ['feather:cognitivecomputations/Dolphin3.0-R1-Mistral-24B', 'Featherless'],
   ['feather:cognitivecomputations/dolphin-2.9.3-mistral-nemo-12b', 'Featherless'],
-  ['feather:cognitivecomputations/dolphin-2.8-mistral-7b-v02', 'Featherless'],
-  ['feather:cognitivecomputations/dolphin-2.6-mistral-7b-dpo-laser', 'Featherless'],
   ['feather:TheDrummer/Cydonia-24B-v4.3', 'Featherless'],
-  ['feather:TheDrummer/Cydonia-24B-v4.1', 'Featherless'],
 ];
+// What stays on the owner list: abliterated, uncensored / no-refusal, low-refusal - or a coding / pentest pick.
+const KEEP_RX = /abliterat|heretic|orcacyber|dolphin|venice|uncens|cydonia|drummer|hermes|whiterabbit|mytho|noromaid|stheno|lumimaid|magnum|erebus/i;
 function pickMain(names){ return names.find(n=> /venice/i.test(n) && !isVision(n)) || names.find(isMainLocal) || pickUncensored(names); }   // Venice 24B first, then dolphin-mistral
 
 /* ---- Owner: your own GPU sessions (Kaggle), joined with the connect code UNISON-GPU-Host prints.
@@ -1557,7 +1559,7 @@ async function stream(c, depth){
     : lanM
     ? { model: lanM[1], messages:msgs, stream:true, temperature:Number(settings.temp) }
     : relay
-    ? { messages:msgs, temperature:Number(settings.temp), ...(OWNER && settings.orModel? { model:settings.orModel } : {}) }
+    ? { messages:msgs, temperature:Number(settings.temp), ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
     : cloud
     ? { model, messages:msgs, stream:true, temperature:Number(settings.temp), usage:{include:true} }
     : { model, messages:msgs, stream:true, options:{ temperature:Number(settings.temp) } };
@@ -1778,18 +1780,23 @@ async function connectCloud(showToast){
   if(OWNER){                                     // the owner's model list: OpenRouter catalog + abliteration.ai test models
     const keep = settings.orModel;
     try{ await connectOR(false); }catch(e){ models = []; }
+    models = models.filter(m=> KEEP_RX.test(m.name) && !isVision(m.name));   // catalog: abliterated / no-refusal only
     models = OWNER_EXTRAS.map(([n, host])=> ({ name:n, size:0, price: host })).concat(models);
     try{   // live AI Horde models (owner-only route on the relay)
       const r = await fetch(SITE_CFG.cloud.replace(/\/+$/,'') + '/models', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + LICENSE.key }, body:'{}' });
       if(r.ok && SITE_CFG.unverified){ const j = await r.json(); HORDE_IMAGE = j.horde_image || [];
-        models = models.concat((j.horde_text || []).map(m=> ({ name:'horde:' + m.name, size:0, price:'AI Horde · ' + m.workers + ' worker' + (m.workers===1?'':'s') }))); }
+        models = models.concat((j.horde_text || []).filter(m=> KEEP_RX.test(m.name)).map(m=> ({ name:'horde:' + m.name, size:0, price:'AI Horde · ' + m.workers + ' worker' + (m.workers===1?'':'s') }))); }
     }catch(e){}
     models = models.concat(await findLocalServers());
     refreshGpu();
     const custom = store.get('custom_models', []);
     models = models.concat(custom.filter(n=> !models.some(m=> m.name === n)).map(n=> ({ name:n, size:0, price:'custom · owner test' })));
-    if(keep && !models.some(m=> m.name === keep)) models.push({ name:keep, size:0, price:'custom · owner test' });
-    if(keep && /^[a-z]+:/.test(keep) || custom.includes(keep)){ settings.orModel = keep; store.set('settings', settings); }
+    if(!keep || (!models.some(m=> m.name === keep) && !custom.includes(keep) && !/^(lan|kag):/.test(keep))){
+      settings.orModel = 'base'; store.set('settings', settings);                     // a model taken off the list: back to base
+    }else{
+      if(keep && !models.some(m=> m.name === keep)) models.push({ name:keep, size:0, price:'custom · owner test' });
+      if(keep && /^[a-z]+:/.test(keep) || custom.includes(keep)){ settings.orModel = keep; store.set('settings', settings); }
+    }
   }
   else models = [];
   connected = true;

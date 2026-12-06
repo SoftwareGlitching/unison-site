@@ -560,6 +560,7 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:300;
   #prompt{order:2;flex:1 1 calc(100% - 60px);min-width:0;padding-left:4px}
   #send,#stopbtn{order:3}
 }
+.buildnote{font:12px var(--mono);color:#39ffd0;margin-bottom:8px;text-shadow:0 0 8px rgba(57,255,208,.5);animation:blink 1.2s steps(1) infinite}
 </style>
 </head>
 <body>
@@ -1428,6 +1429,8 @@ function buildMsg(m, idx){
   mc.innerHTML = md(m.content || '');
   if(m.role === 'assistant' && !m.err) addFileButtons(mc);
   if(m.role === 'assistant' && (m.projChanges || m.projNote)) addProjBar(d, m);
+  if(m.building){ const n = document.createElement('div'); n.className = 'buildnote'; n.textContent = '⚙ ' + (m.note || 'working…'); mc.prepend(n); }
+  if(m.builtFiles){ const zr = mc.querySelector('.zipbar .zr') || mc.querySelector('.zipbar .zc'); if(zr){ zr.innerHTML = '<i data-lucide="download"></i>project .zip (' + Object.keys(m.builtFiles).length + ' files)'; zr.onclick = ()=> saveZip(new Map(Object.entries(m.builtFiles)), m.buildName || zipName()); icons(); } }
   // attached photo thumbnails in user messages
   (m.images||[]).forEach(u=>{
     const im = document.createElement('img');
@@ -1706,6 +1709,8 @@ async function send(){
     try{ um.web = await webLookup(text); persist(); }   // results go in as context, so it never needs to say it can't search
     catch(e){ toast('Web search failed: ' + e.message + ' — answering without it', false); }
   }
+  if(text && wantsBuild(text)){ um.content = text.replace(/^\/build\s*/i, ''); persist(); return buildProject(c, um.content); }
+  if(/^\/chat\s/i.test(text)){ um.content = text.replace(/^\/chat\s*/i, ''); persist(); }
   await stream(c);
 }
 
@@ -1987,7 +1992,7 @@ function rate(meta){
   return (meta.est? '~' : '') + meta.eval_count + ' tok · ' + tps.toFixed(1) + ' tok/s';
 }
 
-$('#stopbtn').addEventListener('click', ()=>{ if(aborter) aborter.abort(); });
+$('#stopbtn').addEventListener('click', ()=>{ if(building){ building.stop = true; building.ctl.abort(); } if(aborter) aborter.abort(); });
 
 /* ================= connection ================= */
 async function connect(showToast=true){
@@ -2685,6 +2690,135 @@ function makeZipBytes(files, folder){
   return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type:'application/zip' });
 }
 document.addEventListener('click', e=>{ const t = e.target.closest('[data-proj]'); if(!t) return; if(!OWNER){ toast('Project folders are for owner and dev keys', false); return; } if(typeof hideMenu === 'function') hideMenu(); projOpen(); projRender(); });
+
+/* ================= Project builder: plans a whole project, writes every file in its own request, sends a zip =================
+   One reply can't hold a whole project (every model has an output cap, free ones lower), so the builder works like
+   a coding agent: 1) plan every file, 2) write each file separately (auto-continuing a file that gets cut off),
+   3) check nothing referenced is missing, 4) zip it. It uses a plain engineering prompt (not the chat persona),
+   which safety-tuned models like Nemotron follow without refusing. */
+const BUILD_RX = /\b(build|create|make|code|write|generate|develop|scaffold)\s+(?:me\s+|us\s+)?(?:a|an|my|full|complete|whole|new|simple|basic|working|entire|fully)\s+(?:(?!about\b|of\b|on\b|to\b|in\b|for\b)[\w'-]+\s+){0,4}(project|app|application|website|web ?site|site|game|tool|extension|bot|api|backend|dashboard|program|clone|landing page|saas|plugin|mod|web ?app)s?(?=\s+(?:that|which|with|for|like|using|in|where|to|called|named|so|and|from|on|of)\b|\s*[.,!?:;]|\s*$)/i;
+let building = null;
+function wantsBuild(text){
+  if(/^\/chat\b/i.test(text)) return false;
+  if(/^\/build\b/i.test(text)) return true;
+  if(typeof PROJ !== 'undefined' && PROJ) return false;          // a project folder is open: requests edit those files instead
+  return BUILD_RX.test(text) && !/\b(fix|change|update|edit|add|remove|rename|explain|debug|review|why)\b/i.test(text.slice(0, 30));
+}
+async function callModel(messages, maxTokens, onTick){
+  const kagId = OWNER && /^kag:/.test(activeModel() || '') ? activeModel().slice(4) : '';
+  const kag = kagId ? selfHosts()[kagId] : null;
+  if(!kag && !(isCloud() && LICENSE && LICENSE.key)) throw new Error('The project builder needs UNISON Cloud (or your own GPU session).');
+  const url = kag ? kag.u + '/v1/chat/completions' : SITE_CFG.cloud.replace(/\/+$/, '') + '/chat';
+  const body = kag ? { model:'unison', messages, stream:true, temperature:0.2, max_tokens:maxTokens, chat_template_kwargs:{ enable_thinking:false } }
+                   : { messages, temperature:0.2, max_tokens:maxTokens, ...(OWNER && settings.orModel && settings.orModel !== 'base' ? { model:settings.orModel } : {}) };
+  const headers = { 'Content-Type':'application/json', Authorization:'Bearer ' + (kag ? kag.k : LICENSE.key) };
+  for(let wait = 0; ; wait++){
+    if(building && building.stop) throw new Error('stopped');
+    const r = await fetch(url, { method:'POST', headers, body: JSON.stringify(body), signal: building && building.ctl.signal });
+    if(r.status === 202){ const j = await r.json().catch(()=> ({})); if(wait > 220) throw new Error('your GPU took too long to wake'); onTick && onTick('waking up your GPU…'); await new Promise(res=> setTimeout(res, Math.min(Math.max(Number(j.retry) || 15, 5), 30) * 1000)); continue; }
+    if(r.status === 429){ if(wait > 6) throw new Error('rate limited'); onTick && onTick('slowing down for the rate limit…'); await new Promise(res=> setTimeout(res, 12000)); continue; }
+    if(!r.ok){ const j = await r.json().catch(()=> ({})); throw new Error(j.error || ('HTTP ' + r.status)); }
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', think = '', finish = '';
+    for(;;){
+      const { value, done } = await rd.read(); if(done) break;
+      buf += dec.decode(value, { stream:true }); const lines = buf.split('\n'); buf = lines.pop();
+      for(const ln of lines){
+        const t = ln.trim(); if(!t.startsWith('data:')) continue; const d = t.slice(5).trim(); if(d === '[DONE]') continue;
+        try{ const j = JSON.parse(d); const ch = j.choices && j.choices[0]; if(!ch) continue;
+          if(ch.delta){ text += ch.delta.content || ''; think += ch.delta.reasoning_content || ch.delta.reasoning || ''; }
+          if(ch.finish_reason) finish = ch.finish_reason;
+          if(j.error) throw new Error(j.error.message || 'model error'); }catch(e){ if(/model error|error/i.test(e.message) && !/JSON/.test(e.message)) throw e; }
+      }
+    }
+    if(!text.trim() && think.trim()) text = think;     // some reasoning models put everything in their thoughts
+    return { text, finish };
+  }
+}
+const BUILD_SYS = 'You are a senior software engineer. You write complete, working, production-quality code. Never leave placeholders, TODOs or "rest of the code here". Follow the user\'s request exactly.';
+function extractJSON(t){ const a = t.indexOf('{'), b = t.lastIndexOf('}'); if(a < 0 || b <= a) return null; try{ return JSON.parse(t.slice(a, b + 1)); }catch(e){ return null; } }
+function stripFence(t, path){
+  const m = t.match(/```[^\n]*\n([\s\S]*?)(?:\n```|$)/); let body = m ? m[1] : t;
+  const first = body.split('\n', 1)[0];   // drop a leading "// path" line the model may add
+  if(path && new RegExp('^\\s*(?:<!--|//|#|/\\*|--|;)\\s*(?:file:\\s*)?' + path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(?:-->|\\*/)?\\s*$', 'i').test(first)) body = body.slice(first.length + 1);
+  return body.replace(/\s+$/, '') + '\n';
+}
+const LANG = { js:'js', mjs:'js', cjs:'js', jsx:'jsx', ts:'ts', tsx:'tsx', py:'python', html:'html', htm:'html', css:'css', scss:'scss', json:'json', md:'md', sh:'bash', yml:'yaml', yaml:'yaml', toml:'toml', lua:'lua', luau:'lua', rb:'ruby', go:'go', rs:'rust', java:'java', kt:'kotlin', swift:'swift', php:'php', sql:'sql', xml:'xml', svg:'xml', txt:'text', env:'bash', c:'c', cpp:'cpp', cs:'csharp' };
+const commentFor = p=> /\.(html?|xml|svg|vue|svelte|md)$/i.test(p) ? '<!-- ' + p + ' -->' : /\.(py|sh|rb|ya?ml|toml|env|txt|gitignore|dockerfile|r|pl)$|(^|\/)(Dockerfile|Makefile|\.env.*)$/i.test(p) ? '# ' + p : /\.(css|scss|less)$/i.test(p) ? '/* ' + p + ' */' : /\.(lua|luau|sql)$/i.test(p) ? '-- ' + p : /\.json$/i.test(p) ? null : '// ' + p;
+async function buildProject(c, request){
+  const maxFiles = OWNER ? 40 : 14, maxTok = OWNER ? 8000 : 4000;
+  building = { stop:false, ctl: new AbortController() };
+  setBusy(true);
+  const msg = { role:'assistant', content:'', building:true, note:'planning the project…', t:Date.now(), model: activeModel() };
+  c.messages.push(msg); renderChat();
+  const note = t=>{ msg.note = t; const el = [...document.querySelectorAll('.msg.ai .bubble')].pop(); if(el){ let n = el.querySelector('.buildnote'); if(!n){ n = document.createElement('div'); n.className = 'buildnote'; el.prepend(n); } n.textContent = '⚙ ' + t; } };
+  const files = new Map();
+  try{
+    // 1) plan
+    let plan = null;
+    for(let i = 0; i < 2 && !plan; i++){
+      const r = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
+        'Plan this project and reply with ONLY a JSON object, no other text:\n{"name":"short-folder-name","summary":"2-3 sentences","stack":"languages/frameworks","files":[{"path":"relative/path.ext","purpose":"what it contains"}],"run":"exact steps to run it"}\n' +
+        'Include EVERY file needed for it to run (entry points, components, styles, config such as package.json or requirements.txt, assets written as code like SVG) plus README.md. At most ' + maxFiles + ' files. Prefer fewer, fuller files.\n\nRequest: ' + request }], 3000, note);
+      plan = extractJSON(r.text);
+      if(plan && Array.isArray(plan.files)) plan.files = plan.files.map(f=> ({ path: cleanPath(f.path || ''), purpose: String(f.purpose || '').slice(0, 300) })).filter(f=> f.path).slice(0, maxFiles);
+      if(!plan || !plan.files || !plan.files.length) plan = null;
+    }
+    if(!plan) throw new Error("the model didn't return a usable plan: try again or pick a stronger coding model");
+    if(!plan.files.some(f=> /readme\.md$/i.test(f.path))) plan.files.push({ path:'README.md', purpose:'what it is, setup and how to run' });
+    const name = cleanPath(plan.name || '').replace(/\//g, '-') || 'project'; msg.buildName = name;
+    const planText = plan.files.map(f=> '- ' + f.path + ': ' + f.purpose).join('\n');
+    msg.content = '**' + name + '**: ' + (plan.summary || '') + '\n\nPlan (' + plan.files.length + ' files):\n' + planText + '\n'; renderChat();
+    // 2) write every file
+    for(let i = 0; i < plan.files.length; i++){
+      const f = plan.files[i]; note('writing ' + f.path + ' (' + (i + 1) + '/' + plan.files.length + ')…');
+      // context: the files already written that this one most likely uses (named in its purpose, same folder, or small)
+      let budget = 14000; const ctx = [];
+      const done = [...files.entries()].sort((a, b)=> (f.purpose.includes(b[0].split('/').pop()) ? 1 : 0) - (f.purpose.includes(a[0].split('/').pop()) ? 1 : 0) || a[1].length - b[1].length);
+      for(const [p, t] of done){ const block = '\n--- ' + p + ' ---\n' + t; if(block.length > budget) continue; budget -= block.length; ctx.push(block); }
+      const ask = [{ role:'system', content: BUILD_SYS }, { role:'user', content:
+        'Project: ' + name + ' (' + (plan.stack || '') + ')\nRequest: ' + request + '\n\nAll files in the project:\n' + planText + '\n' +
+        (ctx.length ? '\nFiles already written (stay consistent with their names, exports, ids and classes):' + ctx.join('\n') + '\n' : '') +
+        '\nNow write the COMPLETE contents of ' + f.path + ' (' + f.purpose + '). Reply with only one fenced code block containing the whole file.' }];
+      let r = await callModel(ask, maxTok, note), text = r.text;
+      for(let k = 0; k < 4 && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
+        note('continuing ' + f.path + '…');
+        r = await callModel([...ask, { role:'assistant', content: text }, { role:'user', content:'You were cut off. Continue exactly where you stopped, with no repetition and no fence or commentary: just the rest of the file.' }], maxTok, note);
+        text = text.replace(/\n```\s*$/, '') + r.text.replace(/^```[^\n]*\n/, '');
+      }
+      const body = stripFence(text, f.path);
+      files.set(f.path, body);
+      const cm = commentFor(f.path), ext = (f.path.split('.').pop() || '').toLowerCase();
+      msg.content += '\n```' + (LANG[ext] || '') + '\n' + (cm ? cm + '\n' : '') + body + '```\n';
+      keepBuilt(msg, files); persist(); renderChat();
+    }
+    // 3) anything referenced but missing? (local src/href/import paths)
+    const missing = new Set();
+    for(const [p, t] of files){ const dir = p.includes('/') ? p.slice(0, p.lastIndexOf('/') + 1) : '';
+      for(const m of t.matchAll(/(?:src|href)=["'](?!https?:|\/\/|#|data:|mailto:)([^"'?#]+)["']|(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)){
+        let ref = m[1] || m[2]; let full = cleanPath(new URL(ref, 'https://x/' + dir).pathname.slice(1));
+        if(full && !files.has(full) && !files.has(full + '.js') && !files.has(full + '.ts') && !files.has(full + '.jsx') && !files.has(full + '.tsx') && !files.has(full + '/index.js') && /\.[a-z0-9]{1,5}$/i.test(full) && !/\.(png|jpe?g|gif|webp|ico|mp3|mp4|wav|woff2?|ttf)$/i.test(full)) missing.add(full);
+      } }
+    for(const p of [...missing].slice(0, 6)){
+      note('adding missing ' + p + '…');
+      const r = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:'Project ' + name + '. Request: ' + request + '\nFiles:\n' + [...files.keys()].join('\n') + '\nOther files reference ' + p + ' but it was never written. Write its COMPLETE contents as one fenced code block.' }], maxTok, note);
+      const body = stripFence(r.text, p); files.set(p, body);
+      const cm = commentFor(p), ext = (p.split('.').pop() || '').toLowerCase();
+      msg.content += '\n```' + (LANG[ext] || '') + '\n' + (cm ? cm + '\n' : '') + body + '```\n';
+    }
+    msg.content += '\n**Run it:** ' + (plan.run || 'see README.md') + '\n\nAll ' + files.size + ' files are in the zip below.';
+    delete msg.building; delete msg.note; msg.buildFiles = files.size; msg.buildName = name;
+    keepBuilt(msg, files); persist(); renderChat();
+    if(typeof PROJ !== 'undefined' && PROJ && OWNER){ for(const [p, t] of files) await projSaveFile(p, new TextEncoder().encode(t)); await projTouchMeta(); toast('Also saved into your project "' + PROJ.name + '" (encrypted)'); }
+    saveZip(files, name);
+  }catch(e){
+    delete msg.building; delete msg.note;
+    if(e.message === 'stopped' || e.name === 'AbortError'){ msg.content += '\n\n_Stopped. ' + files.size + ' file(s) were written: the zip below has them._'; if(files.size){ keepBuilt(msg, files); msg.buildName = msg.buildName || 'project'; } }
+    else { msg.content += (msg.content ? '\n\n' : '') + 'The project builder stopped: ' + e.message + (files.size ? '. The ' + files.size + ' file(s) written so far are in the zip below.' : ''); msg.err = !files.size; if(files.size) keepBuilt(msg, files); }
+    persist(); renderChat();
+  }finally{ building = null; setBusy(false); }
+}
+// the exact files (real names, JSON included) stay with the message so its zip is right even after a reload
+function keepBuilt(msg, files){ const o = Object.fromEntries(files); if(JSON.stringify(o).length < 1.5e6) msg.builtFiles = o; }
 
 function hideMenu(){ $('#menu').classList.remove('on'); }
 $('#homebtn').addEventListener('click', ()=>{ closeDrawer(); showMenu(); });

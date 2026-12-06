@@ -541,7 +541,7 @@ $("cloneBtn").onclick = async () => {
   if (!/^https?:\/\//i.test(u)) u = "https://" + u;
   let x; try { x = new URL(u); } catch { return status("that address doesn't look right", true); }
   $("cloneBtn").disabled = true;
-  try { if (!SITE || !sameSite(SITE.host, x.hostname)) await openSite(x.origin); await navigate(x.href); }
+  try { if (!SITE || !sameSite(SITE.host, x.hostname)) await openSite(x.origin); await navigate(x.href); if (!SITE.home) SITE.home = CUR; }
   finally { $("cloneBtn").disabled = false; }
 };
 $("sites").onchange = async (e) => { const o = e.target.value; if (!o) return; await openSite(o); const first = [...SITE.files.values()].find((r) => r.page); if (first) showPage(first.key); status("opened your capture of " + SITE.host); };
@@ -651,23 +651,35 @@ $("crawlBtn").onclick = async () => {
 };
 
 // ---------- the dump: one zip per site, links rewritten to the local copies, scripts kept
-const SHIM = "(function(){var M=window.__UNISON_MAP||{},B=window.__UNISON_PAGE||location.href;"
- + "function L(u){try{var x=new URL(u,B);x.hash='';if(M[x.href])return M[x.href];x.search='';return M[x.href]||null}catch(e){return null}}"
+const SHIM = "(function(){var M=window.__UNISON_MAP||{},B=window.__UNISON_PAGE||location.href,R=new URL(window.__UNISON_ROOT||'./',location.href).href;"
+ + "function L(u){try{var x=new URL(u,B);x.hash='';var p=M[x.href];if(!p){x.search='';p=M[x.href]}return p?R+p:null}catch(e){return null}}"
  + "var F=window.fetch;if(F)window.fetch=function(i,o){try{var l=L(typeof i==='string'?i:i.url);if(l)i=l}catch(e){}return F.call(this,i,o)};"
  + "var O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){var a=[].slice.call(arguments);var l=L(u);if(l)a[1]=l;return O.apply(this,a)};})();";
 function buildMap() {
   const map = {}, noQ = {};
   for (const r of SITE.files.values()) {
-    map[r.key] = "/" + r.path; if (r.url) map[normKey(r.url)] = "/" + r.path;
-    const x = new URL(r.key); if (x.search) { x.search = ""; noQ[x.href] = noQ[x.href] === undefined ? "/" + r.path : null; }
+    map[r.key] = r.path; if (r.url) map[normKey(r.url)] = r.path;
+    const x = new URL(r.key); if (x.search) { x.search = ""; noQ[x.href] = noQ[x.href] === undefined ? r.path : null; }
   }
   for (const [k, v] of Object.entries(noQ)) if (v && !map[k]) map[k] = v;      // "style.css?v=3" also answers "style.css"
   return map;
 }
-function mapURL(v, base, map) { const u = resolve(v, base); if (!u) return null; const x = new URL(u); const h = x.hash; x.hash = ""; return map[x.href] ? map[x.href] + h : null; }
-function rewriteCSS(css, base, map) {
-  return css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (all, q, u) => { const l = mapURL(u, base, map); return l ? `url("${l}")` : all; })
-            .replace(/@import\s+(['"])([^'"]+)\1/gi, (all, q, u) => { const l = mapURL(u, base, map); return l ? `@import "${l}"` : all; });
+// every link in the dump is RELATIVE to the file it's in, so it works in any folder of any host (and mostly from Files)
+function rel(from, to) {
+  const a = from.split("/").slice(0, -1), b = to.split("/"); let i = 0;
+  while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
+  return "../".repeat(a.length - i) + b.slice(i).join("/") || "./";
+}
+const rootOf = (from) => "../".repeat(from.split("/").length - 1) || "./";
+function mapURL(v, base, map, from) {
+  const u = resolve(v, base); if (!u) return null; const x = new URL(u); const h = x.hash; x.hash = "";
+  let p = map[x.href]; if (!p) { x.search = ""; p = map[x.href]; }
+  return p ? rel(from, p) + h : null;
+}
+function rewriteCSS(css, base, map, from) {
+  return css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (all, q, u) => { const l = mapURL(u, base, map, from); return l ? `url("${l}")` : all; })
+            .replace(/@import\s+(['"])([^'"]+)\1/gi, (all, q, u) => { const l = mapURL(u, base, map, from); return l ? `@import "${l}"` : all; })
+            .replace(/@import\s+url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (all, q, u) => { const l = mapURL(u, base, map, from); return l ? `@import url("${l}")` : all; });
 }
 function rewriteHTML(r, map) {
   let h = r.text.replace(/<base\b[^>]*>/gi, "").replace(/<meta[^>]+http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi, "");
@@ -678,21 +690,24 @@ function rewriteHTML(r, map) {
       const v = d ?? s1 ?? bare, key = k.toLowerCase();
       if (key === "integrity" || key === "crossorigin" && t !== "img") return "";
       let out = null;
-      if (/srcset/.test(key)) out = String(v).split(",").map((part) => { const bits = part.trim().split(/\s+/); const l = mapURL(bits[0], r.url, map); if (l) bits[0] = l; return bits.join(" "); }).join(", ");
-      else if (key === "href" || ASSET_ATTR.test(key) || key === "action" && false) { const l = mapURL(v, r.url, map); if (l) out = l; else if (key === "href" && /^(a|area)$/.test(t)) { const abs = resolve(v, r.url); if (abs) out = abs; } }
-      else if (key === "content" && /^https?:/i.test(v || "")) { const l = mapURL(v, r.url, map); if (l) out = l; }
-      else if (key === "style") out = rewriteCSS(ent(v), r.url, map);
+      if (/srcset/.test(key)) out = String(v).split(",").map((part) => { const bits = part.trim().split(/\s+/); const l = mapURL(bits[0], r.url, map, r.path); if (l) bits[0] = l; return bits.join(" "); }).join(", ");
+      else if (key === "href" || ASSET_ATTR.test(key)) { const l = mapURL(v, r.url, map, r.path); if (l) out = l; else if (key === "href" && /^(a|area)$/.test(t)) { const abs = resolve(v, r.url); if (abs) out = abs; } }
+      else if (key === "content" && /^https?:/i.test(v || "")) { const l = mapURL(v, r.url, map, r.path); if (l) out = l; }
+      else if (key === "style") out = rewriteCSS(ent(v), r.url, map, r.path);
       return out == null ? whole : `${k}="${String(out).replace(/"/g, "&quot;")}"`;
     });
     return "<" + tag + na + ">";
   });
-  h = h.replace(/(<style[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, a, css, b) => a + rewriteCSS(css, r.url, map) + b);
-  const head = "<scr" + "ipt src=\"/_unison/map.js\">" + SCRIPT_CLOSE + SCRIPT_OPEN + "window.__UNISON_PAGE=" + JSON.stringify(r.url).replace(/</g, "\\u003c") + ";" + SHIM + SCRIPT_CLOSE;
+  h = h.replace(/(<style[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, a, css, b) => a + rewriteCSS(css, r.url, map, r.path) + b);
+  h = h.replace(/(<script\b[^>]*type=["']?module["']?[^>]*>)([\s\S]*?)(<\/script>)/gi, (_, a, js, b) => a + rewriteJS(js, r.url, map, r.path) + b);
+  const root = rootOf(r.path);
+  const head = "<scr" + "ipt src=\"" + root + "_unison/map.js\">" + SCRIPT_CLOSE + SCRIPT_OPEN + "window.__UNISON_ROOT=" + JSON.stringify(root) + ";window.__UNISON_PAGE=" + JSON.stringify(r.url).replace(/</g, "\\u003c") + ";" + SHIM + SCRIPT_CLOSE;
   return /<head[^>]*>/i.test(h) ? h.replace(/<head[^>]*>/i, (m) => m + head) : head + h;
 }
-function rewriteJS(js) {     // absolute addresses of this site become site-root addresses, so they load the local copies
-  const hosts = [SITE.host, SITE.host.startsWith("www.") ? SITE.host.slice(4) : "www." + SITE.host].map((h) => h.replace(/\./g, "\\."));
-  return js.replace(new RegExp("https?:(\\\\?/\\\\?/)(" + hosts.join("|") + ")(?=[\\\\/\"'`])", "g"), "");
+function rewriteJS(js, base, map, from) {   // module imports ("/assets/x.js", "https://site/x.js") -> the local copy, relative to this file
+  const fix = (q, spec) => { if (/^(\.{0,2}\/|https?:)/.test(spec)) { const l = mapURL(spec, base, map, from); if (l) return q + (/^\.{1,2}\//.test(l) ? l : "./" + l) + q; } return null; };
+  return js.replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'`])([^"'`\n]+)\2/g, (all, kw, q, spec) => { const f = fix(q, spec); return f ? kw + f : all; })
+           .replace(/(new\s+URL\(\s*)(["'`])([^"'`\n]+)\2(\s*,\s*import\.meta\.url)/g, (all, a, q, spec, b) => { const f = fix(q, spec); return f ? a + f + b : all; });
 }
 const SERVE_PY = `#!/usr/bin/env python3
 """Runs this site dump on your computer: open http://localhost:8080 after starting it."""
@@ -723,22 +738,25 @@ async function zipSite() {
     if (r.page) data = enc.encode(rewriteHTML(r, map));
     else if (r.text != null) {
       let t = r.text;
-      if (/css/.test(r.type) || /\.css$/i.test(r.path)) t = rewriteCSS(t, r.url, map);
-      else if (/javascript|json/.test(r.type) || /\.(m?js|json)$/i.test(r.path)) t = rewriteJS(t);
+      if (/css/.test(r.type) || /\.css$/i.test(r.path)) t = rewriteCSS(t, r.url, map, r.path);
+      else if (/javascript/.test(r.type) || /\.m?js$/i.test(r.path)) t = rewriteJS(t, r.url, map, r.path);
       else if (/html/.test(r.type)) t = rewriteHTML({ ...r, text: t }, map);
       data = enc.encode(t);
     } else data = new Uint8Array(await r.blob.arrayBuffer());
     files.set(r.path, data);
   }
-  if (!files.has("index.html")) { const first = [...SITE.files.values()].find((r) => r.page); if (first) files.set("index.html", enc.encode(`<!DOCTYPE html><meta http-equiv="refresh" content="0;url=/${first.path}"><a href="/${first.path}">open the site</a>`)); }
+  if (!files.has("index.html")) {   // the dump always opens at the first page you cloned
+    const first = SITE.home && SITE.files.get(SITE.home) || [...SITE.files.values()].find((r) => r.page);
+    if (first) files.set("index.html", enc.encode(`<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${first.path}"><title>${SITE.host}</title><a href="${first.path}">Open ${SITE.host}</a>`));
+  }
   files.set("_unison/map.js", enc.encode("window.__UNISON_MAP=" + JSON.stringify(map).replace(/</g, "\\u003c") + ";"));
   files.set("serve.py", enc.encode(SERVE_PY));
   files.set("START-mac.command", enc.encode('#!/bin/bash\ncd "$(dirname "$0")" && python3 serve.py\n'));
   files.set("START-windows.bat", enc.encode('@echo off\r\ncd /d "%~dp0"\r\npython serve.py || py serve.py\r\npause\r\n'));
   files.set("README.txt", enc.encode(`Site dump of ${SITE.origin} made with UNISON Web Studio (${new Date().toISOString().slice(0, 10)}).\n\n` +
     `Run it: double-click START-windows.bat (Windows) or START-mac.command (Mac), or run "python3 serve.py". It opens http://localhost:8080.\n` +
-    `It needs to run as a site (not by double-clicking index.html), because the pages use site-root addresses like /css/style.css.\n` +
-    `Or upload this whole folder to any web host (GitHub Pages, Netlify, Cloudflare Pages) at the root of a domain.\n\n` +
+    `Or upload the folder to any web host (GitHub Pages, Netlify, Cloudflare Pages), in any sub-folder: every link is relative.\n` +
+    `Opening index.html straight from your files works for most pages; data the pages load by script needs one of the two ways above.\n\n` +
     `Scripts are kept. Links between captured pages and files point to the local copies; data the site loads in the background\n` +
     `is answered from the copies UNISON captured (_unison/map.js). Pages you never opened still link to the live site.\n` +
     `Pages: ${[...SITE.files.values()].filter((r) => r.page).length} · files: ${files.size}\n`));

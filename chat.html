@@ -544,6 +544,14 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:300;
   #lightbox{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
   #lightbox img{border-radius:0;max-height:100dvh}
 }
+#projbar{display:none;align-items:center;gap:8px;width:100%;margin:0 0 8px;padding:7px 12px;border:1px solid var(--amber-line);border-radius:9px;background:var(--amber-soft);color:var(--amber);font:11.5px var(--mono);text-align:left;cursor:pointer;text-shadow:0 0 8px rgba(0,255,102,.4)}
+#projbar svg{width:14px;height:14px;flex:none}
+.projtree{display:flex;flex-direction:column;gap:4px;max-height:52vh;overflow:auto;margin-top:6px}
+.projrow{display:flex;justify-content:space-between;gap:10px;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 10px;color:var(--text);font:12px var(--mono);text-align:left}
+.projrow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.projrow small{color:var(--faint);flex:none}
+.projrow:hover{border-color:var(--amber-line)}
+.projul{font:12px var(--mono);margin:8px 0 12px 18px;color:var(--body)}
+.projbar .fn{color:#39ffd0}
 </style>
 </head>
 <body>
@@ -585,10 +593,12 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:300;
     <button id="jumplow">jump to latest ↓</button>
 
     <div id="composer"><div id="compinner">
+      <button id="projbar" data-proj style="display:none" title="Open the project"></button>
       <div id="attline"></div>
       <div id="box">
         <button id="photobtn" class="cbtn" title="Attach photos"><i data-lucide="paperclip"></i></button>
         <button id="imgbtn" class="cbtn" title="Generate an image (free, no key needed)"><i data-lucide="image-plus"></i></button>
+        <button class="cbtn owneronly" data-proj title="Project folder: the AI reads and edits your files"><i data-lucide="folder-lock"></i></button>
         <button id="webbtn" class="cbtn owneronly" title="Web search: look this up live before answering"><i data-lucide="globe"></i></button>
         <textarea id="prompt" rows="1" placeholder="&gt; message_"></textarea>
         <button id="send" aria-label="Send"><i data-lucide="arrow-up"></i></button>
@@ -675,6 +685,12 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:300;
 </div>
 
 <!-- setup modal -->
+<div class="modal" id="projmodal">
+  <div class="mcard">
+    <div class="mhead"><h3>Project folder</h3><button class="dr-x" data-close="projmodal"><i data-lucide="x"></i></button></div>
+    <div class="mbody" id="proj-body"></div>
+  </div>
+</div>
 <div class="modal" id="setup">
   <div class="mcard">
     <div class="mhead"><h3>Server setup — the complete recipe</h3><button class="dr-x" data-close="setup"><i data-lucide="x"></i></button></div>
@@ -784,6 +800,7 @@ sudo systemctl daemon-reload &amp;&amp; sudo systemctl restart ollama</pre></div
       <button class="tile owneronly" data-go="brains"><i data-lucide="cpu"></i><b>Brains</b><span>Owner: swap between every model</span></button>
       <a class="tile owneronly" href="studio.html"><i data-lucide="key-round"></i><b>Make keys</b><span>Owner: Key Studio for license keys</span></a>
       <button class="tile" data-install><i data-lucide="smartphone"></i><b>Add to Home Screen</b><span>Use UNISON like an app on your phone</span></button>
+      <button class="tile owneronly" data-proj><i data-lucide="folder-lock"></i><b>Project folder</b><span>Owner: the AI edits your files (encrypted)</span></button>
       <a class="tile owneronly" href="webstudio.html"><i data-lucide="pen-line"></i><b>Web Studio</b><span>Owner: build, clone and AI-edit web pages</span></a>
       <a class="tile" href="index.html"><i data-lucide="globe"></i><b>Website</b><span>Plans, downloads, the app</span></a>
     </div>
@@ -981,6 +998,11 @@ function pickMain(names){ return names.find(n=> /venice/i.test(n) && !isVision(n
 const MEDIA = {
   'unison-real':          { n:'UNISON Real · SDXL photoreal NSFW' },
   'lustify-xl':           { n:'LUSTIFY! SDXL · photoreal NSFW' },
+  'bigasp-v2':            { n:'bigASP v2 · photoreal NSFW, simple prompts' },
+  'cyberrealistic-pony-v85': { n:'CyberRealistic Pony v8.5 · photoreal NSFW' },
+  'pony-realism-v22':     { n:'Pony Realism v2.2 · photoreal NSFW' },
+  'wai-simpleuse-real-pony': { n:'WAI Simple-Use Real Pony · short prompts' },
+  'sexoholic-real-pony-v2': { n:'Sexoholic Real Pony v2 · explicit' },
   'nsfw-uncensored-xl':   { n:'NSFW Uncensored XL' },
   'omnigenxl-nsfw':       { n:'OmnigenXL · NSFW/SFW' },
   'pony-v6-xl-turbo':     { n:'Pony V6 XL Turbo · anime/cartoon NSFW' },
@@ -1397,6 +1419,7 @@ function buildMsg(m, idx){
   const mc = d.querySelector('.mc');
   mc.innerHTML = md(m.content || '');
   if(m.role === 'assistant' && !m.err) addFileButtons(mc);
+  if(m.role === 'assistant' && (m.projChanges || m.projNote)) addProjBar(d, m);
   // attached photo thumbnails in user messages
   (m.images||[]).forEach(u=>{
     const im = document.createElement('img');
@@ -1750,7 +1773,7 @@ async function stream(c, depth){
   // pictures become a one-line note, and only the newest photos are sent again.
   const FILES = 'When the user asks for a file, page, script, app or project, build it completely. Give every file in its own fenced code block with its language (for example ```html), and put the file path as a comment on its first line (for example <!-- index.html -->, // src/app.js or # app/main.py). For a project, include every file it needs to run: the code, config files (package.json, requirements.txt, .env.example and so on) and a README.md with how to set it up and run it. Never leave parts out or write "rest of the code here". If it is too big for one reply, send as many complete files as fit, then end with: Say "continue" for the rest. The chat turns each block into a file and bundles them into a .zip the user can download.';
   const FOCUS = 'Always answer the newest user message. Earlier messages are background only: if the user changes the subject, corrects you or gives a new instruction, follow the newest one and drop the old task.';
-  const sysText = [settings.sys, FOCUS, FILES, lastU && lastU.web ? lastU.web.ctx : ''].filter(Boolean).join('\n\n');
+  const sysText = [settings.sys, FOCUS, FILES, projContext(c), lastU && lastU.web ? lastU.web.ctx : ''].filter(Boolean).join('\n\n');
   const usable = c.messages.filter(m=> (m.role==='user'||m.role==='assistant') && !m.err && !m.pending)
     .map(m=> m.kind === 'image' ? { role:'assistant', content:'[made a picture: ' + String(m.prompt || '').slice(0, 200) + ']' } : m)
     .filter(m=> typeof m.content === 'string' && (m.content.trim() || (m.images && m.images.length)));
@@ -1763,6 +1786,7 @@ async function stream(c, depth){
   while(recent.length > 1 && recent[0].role === 'assistant') recent.shift();   // start on a user turn
   const photoFrom = recent.map((m, i)=> m.images && m.images.length ? i : -1).filter(i=> i >= 0).slice(-2)[0] ?? recent.length;
   recent = recent.map((m, i)=> m.images && m.images.length && i < photoFrom ? { ...m, images: undefined, content: (m.content || '') + ' [earlier photo]' } : m);
+  recent = recent.concat(PROJ_EXTRA.get(c) || []);   // project files the AI asked for (never saved in chat history)
   const baseMsgs = sysText ? [{role:'system', content:sysText}, ...recent] : recent;
   const msgs = baseMsgs.map(m=>{
     if(m.role === 'user' && m.images && m.images.length){
@@ -1882,7 +1906,9 @@ async function stream(c, depth){
     if(!meta.eval_count && acc){
       meta = { eval_count: Math.round(acc.length/4), eval_duration:(performance.now()-t0)*1e6, est:true };
     }
-    c.messages.push({ role:'assistant', content:acc, model, t:Date.now(), stats: rate(meta), sources: lastU && lastU.web ? lastU.web.sources : undefined });
+    const amsg = { role:'assistant', content:acc, model, t:Date.now(), stats: rate(meta), sources: lastU && lastU.web ? lastU.web.sources : undefined };
+    c.messages.push(amsg);
+    try{ await projAfterReply(c, amsg); }catch(e){ toast('Project: ' + e.message, false); }
     persist();
   }catch(err){
     if(err.name === 'AbortError'){
@@ -1945,6 +1971,7 @@ async function stream(c, depth){
   aborter = null;
   setBusy(false);
   renderChat();
+  if(PROJ_AGAIN.get(c)){ PROJ_AGAIN.delete(c); return stream(c); }   // the AI asked to read project files: continue
 }
 function rate(meta){
   if(!meta || !meta.eval_count) return '';
@@ -2382,6 +2409,275 @@ function showMenu(){
   m.classList.add('on'); m.scrollTop = 0;
   icons();
 }
+/* ================= Project folder (owner & dev): the AI reads, edits, creates and deletes files =================
+   Security:
+   - Every file is encrypted on this device with AES-256-GCM. The key comes from your passphrase (PBKDF2-SHA-256,
+     600,000 rounds, random salt per project), is non-extractable, lives only in memory while unlocked and is never
+     stored. Each file's path is bound into its encryption, so files can't be swapped or renamed behind your back.
+   - Auto-locks after 15 idle minutes, when you lock it, or when the page closes.
+   - Private files (.env, keys, certificates, credentials) are never shown to the AI, and secret-looking strings in
+     other files are replaced by placeholders before sending; they're put back when the AI writes the file.
+   - The AI can only touch paths inside the project. Nothing in a project ever runs; previews stay sandboxed.
+   iPhone Safari can't write into a Files-app folder, so "Save .zip" gives you the updated folder back. */
+const PROJ_ITER = 600000, PROJ_IDLE_MS = 15 * 60e3, PROJ_MAX_BYTES = 80e6, PROJ_MAX_FILES = 4000, PROJ_CTX = 42000;
+const PROJ_SKIP = /(^|\/)(\.git|node_modules|\.next|dist|build|out|\.venv|venv|__pycache__|\.DS_Store|Pods|DerivedData|\.gradle|target)(\/|$)/;
+const PROJ_PRIVATE = /(^|\/)(\.env(\..*)?|.*\.(pem|key|p12|pfx|jks|keystore|mobileprovision|ovpn|kdbx)|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|credentials(\.json)?|secrets?\.(json|ya?ml|toml)|.*service-account.*\.json|\.npmrc|\.pypirc|\.netrc|\.git-credentials)$/i;
+const SECRET_RX = /(sk-or-v1-[A-Za-z0-9]{20,}|sk-orca-[A-Za-z0-9]{12,}|sk-(?:proj-|ant-)?[A-Za-z0-9_-]{24,}|hf_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|KGAT_[A-Za-z0-9]{12,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}|UNISON-[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{40,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----)/g;
+const TEXT_FILE = /\.(txt|md|markdown|html?|css|scss|sass|less|m?jsx?|cjs|tsx?|json|jsonc|ya?ml|toml|ini|cfg|conf|env|xml|svg|csv|tsv|py|rb|php|go|rs|java|kt|kts|swift|m|mm|h|hpp|c|cc|cpp|cs|lua|luau|sh|bash|zsh|ps1|bat|cmd|sql|graphql|gql|vue|svelte|astro|gradle|properties|dockerfile|makefile|gitignore|gitattributes|editorconfig|lock|r|dart|ex|exs|erl|hs|scala|clj|pl|tf|hcl|proto|ipynb|rst|tex|log)$/i;
+let PROJ = null, projIdle = 0;
+const PROJ_EXTRA = new WeakMap(), PROJ_AGAIN = new WeakMap(), PROJ_ROUNDS = new WeakMap(), PROJ_MASK = new Map();
+
+const pdb = new Promise((res)=>{ try{ const r = indexedDB.open('unison_projects', 1);
+  r.onupgradeneeded = ()=>{ const d = r.result; d.createObjectStore('meta', { keyPath:'id' }); d.createObjectStore('files', { keyPath:'id' }).createIndex('pid', 'pid'); };
+  r.onsuccess = ()=> res(r.result); r.onerror = ()=> res(null); }catch(e){ res(null); } });
+async function ptx(stores, mode, fn){ const d = await pdb; if(!d) throw new Error('This browser blocked private storage (turn off Private Browsing).');
+  return new Promise((res, rej)=>{ const t = d.transaction(stores, mode); let out; Promise.resolve(fn(t)).then(v=> out = v); t.oncomplete = ()=> res(out); t.onerror = t.onabort = ()=> rej(t.error || new Error('storage error')); }); }
+const preq = r=> new Promise((res, rej)=>{ r.onsuccess = ()=> res(r.result); r.onerror = ()=> rej(r.error); });
+const penc = new TextEncoder(), pdec = new TextDecoder();
+function cleanProjPath(p){
+  p = String(p || '').replace(/\\/g, '/').replace(/^\.?\/+/, '').trim();
+  if(!p || p.length > 400 || /(^|\/)\.\.?(\/|$)/.test(p) || /^[a-z]:/i.test(p) || /[\u0000-\u001f<>:"|?*]/.test(p)) return '';
+  return p.split('/').filter(Boolean).join('/');
+}
+async function deriveKey(pass, salt){
+  const base = await crypto.subtle.importKey('raw', penc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name:'PBKDF2', hash:'SHA-256', salt, iterations: PROJ_ITER }, base, { name:'AES-GCM', length:256 }, false, ['encrypt', 'decrypt']);
+}
+async function seal(key, bytes, aad){ const iv = crypto.getRandomValues(new Uint8Array(12));
+  return { iv, ct: new Uint8Array(await crypto.subtle.encrypt({ name:'AES-GCM', iv, additionalData: penc.encode(aad) }, key, bytes)) }; }
+async function unseal(key, iv, ct, aad){ return new Uint8Array(await crypto.subtle.decrypt({ name:'AES-GCM', iv, additionalData: penc.encode(aad) }, key, ct)); }
+const isTextPath = (p, bytes)=> TEXT_FILE.test(p) || /(^|\/)(Dockerfile|Makefile|Procfile|LICENSE|README)$/i.test(p) || (bytes && bytes.length < 2e6 && !bytes.slice(0, 4000).includes(0));
+
+async function projList(){ try{ return await ptx(['meta'], 'readonly', t=> preq(t.objectStore('meta').getAll())); }catch(e){ return []; } }
+async function projSaveFile(path, bytes){
+  const f = { bin: !isTextPath(path, bytes), private: PROJ_PRIVATE.test(path), size: bytes.length };
+  if(f.bin) f.bytes = bytes; else f.text = pdec.decode(bytes);
+  const { iv, ct } = await seal(PROJ.key, bytes, PROJ.id + '|' + path);
+  await ptx(['files'], 'readwrite', t=> t.objectStore('files').put({ id: PROJ.id + '|' + path, pid: PROJ.id, path, iv, ct }));
+  const old = PROJ.files.get(path); if(old && old.aiSees) f.aiSees = true;
+  PROJ.files.set(path, f);
+}
+async function projDeleteFile(path){ await ptx(['files'], 'readwrite', t=> t.objectStore('files').delete(PROJ.id + '|' + path)); PROJ.files.delete(path); PROJ_MASK.delete(path); }
+async function projTouchMeta(){ const m = { ...PROJ.meta, files: PROJ.files.size, updated: Date.now() }; PROJ.meta = m; await ptx(['meta'], 'readwrite', t=> t.objectStore('meta').put(m)); }
+
+async function projCreate(name, pass, fileList){
+  const files = [...fileList].map(f=> ({ f, path: cleanProjPath(f.webkitRelativePath || f.name) })).filter(x=> x.path);
+  // a picked folder arrives as "Folder/sub/file": keep paths relative to that folder
+  const roots = new Set(files.map(x=> x.path.split('/')[0]));
+  if(roots.size === 1 && files.every(x=> x.path.includes('/'))) files.forEach(x=> x.path = x.path.split('/').slice(1).join('/'));
+  const keep = files.filter(x=> x.path && !PROJ_SKIP.test(x.path));
+  if(!keep.length) throw new Error('No files found in that folder.');
+  if(keep.length > PROJ_MAX_FILES) throw new Error('That folder has over ' + PROJ_MAX_FILES + ' files. Pick a smaller one.');
+  const total = keep.reduce((n, x)=> n + x.f.size, 0); if(total > PROJ_MAX_BYTES) throw new Error('That folder is over 80 MB.');
+  const salt = crypto.getRandomValues(new Uint8Array(16)), id = 'p' + Array.from(crypto.getRandomValues(new Uint8Array(9)), b=> b.toString(16).padStart(2, '0')).join('');
+  const key = await deriveKey(pass, salt);
+  const check = await seal(key, penc.encode('UNISON project ' + id), id + '|check');
+  const meta = { id, name: String(name).slice(0, 60), salt, check, created: Date.now(), updated: Date.now(), files: 0, v: 1 };
+  await ptx(['meta'], 'readwrite', t=> t.objectStore('meta').put(meta));
+  PROJ = { id, name: meta.name, key, meta, files: new Map(), undo: [] };
+  let n = 0;
+  for(const x of keep){ await projSaveFile(x.path, new Uint8Array(await x.f.arrayBuffer())); if(++n % 25 === 0) projStatus('encrypting ' + n + ' / ' + keep.length + ' files…'); }
+  await projTouchMeta(); projArm(); return keep.length;
+}
+async function projUnlock(id, pass){
+  const meta = (await projList()).find(m=> m.id === id); if(!meta) throw new Error('That project is gone.');
+  const key = await deriveKey(pass, meta.salt);
+  try{ await unseal(key, meta.check.iv, meta.check.ct, id + '|check'); }catch(e){ throw new Error('Wrong passphrase.'); }
+  const recs = await ptx(['files'], 'readonly', t=> preq(t.objectStore('files').index('pid').getAll(id)));
+  PROJ = { id, name: meta.name, key, meta, files: new Map(), undo: [] };
+  for(const r of recs){
+    let bytes; try{ bytes = await unseal(key, r.iv, r.ct, id + '|' + r.path); }catch(e){ throw new Error('A file failed its integrity check (' + r.path + '). Nothing was opened.'); }
+    const f = { bin: !isTextPath(r.path, bytes), private: PROJ_PRIVATE.test(r.path), size: bytes.length };
+    if(f.bin) f.bytes = bytes; else f.text = pdec.decode(bytes);
+    PROJ.files.set(r.path, f);
+  }
+  projArm(); return PROJ.files.size;
+}
+function projLock(why){
+  if(!PROJ) return; PROJ = null; PROJ_MASK.clear(); clearTimeout(projIdle);
+  projBar(); if($('#projmodal') && $('#projmodal').classList.contains('on')) projRender();
+  if(why) toast('Project locked' + (why === 'idle' ? ' after 15 idle minutes' : ''));
+}
+function projArm(){ clearTimeout(projIdle); projIdle = setTimeout(()=> projLock('idle'), PROJ_IDLE_MS); projBar(); }
+['pointerdown', 'keydown'].forEach(ev=> addEventListener(ev, ()=>{ if(PROJ) projArm(); }, { passive:true }));
+addEventListener('pagehide', ()=> projLock());
+
+// what the AI may see: private files never; secrets inside files become placeholders
+function masked(path){
+  const f = PROJ.files.get(path); if(!f || f.bin) return null;
+  if(f.private && !f.aiSees) return null;
+  const map = []; const text = f.text.replace(SECRET_RX, (s)=>{ map.push(s); return '«secret-' + map.length + '»'; });
+  PROJ_MASK.set(path, map); return text;
+}
+function unmask(path, text){ const map = PROJ_MASK.get(path) || []; return text.replace(/«secret-(\d+)»/g, (all, n)=> map[n - 1] !== undefined ? map[n - 1] : all); }
+function projContext(c){
+  if(!PROJ || !OWNER) return '';
+  const paths = [...PROJ.files.keys()].sort();
+  const tree = paths.map(p=>{ const f = PROJ.files.get(p); return p + ' (' + (f.bin ? 'binary, ' : '') + (f.size < 1024 ? f.size + ' B' : Math.round(f.size / 1024) + ' KB') + (f.private && !f.aiSees ? ', private: hidden from you' : '') + ')'; }).join('\n');
+  const lastU = [...c.messages].reverse().find(m=> m.role === 'user'); const ask = String(lastU && lastU.content || '').toLowerCase();
+  const wanted = paths.filter(p=> ask.includes(p.toLowerCase()) || ask.includes(p.split('/').pop().toLowerCase()));
+  const order = [...new Set([...wanted, ...paths.filter(p=> !PROJ.files.get(p).bin).sort((a, b)=> PROJ.files.get(a).size - PROJ.files.get(b).size)])];
+  let budget = PROJ_CTX - tree.length, shown = [];
+  for(const p of order){ const t = masked(p); if(t == null) continue; const block = '\n```\n// ' + p + '\n' + t + '\n```\n'; if(block.length > budget){ if(wanted.includes(p)) shown.push('\n(' + p + ' is too big to show whole: ask for it with READ)'); continue; } budget -= block.length; shown.push(block); }
+  return 'PROJECT MODE. You are working inside the user\'s project folder "' + PROJ.name + '" and can read, create, edit and delete its files.\n' +
+    'Rules: only touch paths from this project (or new paths inside it). To read a file not shown below, reply with only lines like READ: path/to/file and stop; you\'ll get it. ' +
+    'To write a whole file, put it in one fenced code block whose first line is a comment with its path (for example // src/app.js or # app/main.py or <!-- index.html -->). ' +
+    'To change part of a file, write EDIT: path then a fenced block containing:\n<<<<<<< SEARCH\n(exact current lines)\n=======\n(new lines)\n>>>>>>> REPLACE\n' +
+    'To delete a file, write a line DELETE: path. Changes apply automatically and the user can undo them. Keep «secret-N» placeholders exactly as they are. Briefly say what you changed.\n\n' +
+    'Files (' + paths.length + '):\n' + tree + '\n\nCurrent contents:' + shown.join('');
+}
+// after each reply: answer READ requests, then apply writes, edits and deletes (with one undo step)
+async function projAfterReply(c, msg){
+  if(!PROJ || !OWNER) return;
+  const text = msg.content || '';
+  const reads = [...text.matchAll(/^\s*READ:\s*([^\s`]+)\s*$/gim)].map(m=> cleanProjPath(m[1])).filter(Boolean);
+  const r = PROJ_ROUNDS.get(c) || 0;
+  if(reads.length && !/```/.test(text) && r < 4){
+    const parts = reads.slice(0, 12).map(p=>{ const t = PROJ.files.has(p) ? masked(p) : null;
+      return t == null ? '(' + p + ': ' + (PROJ.files.has(p) ? 'private or binary, not available' : 'no such file') + ')' : '```\n// ' + p + '\n' + t.slice(0, 30000) + '\n```'; });
+    const extra = PROJ_EXTRA.get(c) || []; extra.push({ role:'user', content:'[project files you asked for]\n' + parts.join('\n') + '\nNow do the task.' });
+    PROJ_EXTRA.set(c, extra.slice(-4)); PROJ_ROUNDS.set(c, r + 1); PROJ_AGAIN.set(c, true);
+    msg.projNote = 'read ' + reads.length + ' file' + (reads.length === 1 ? '' : 's'); return;
+  }
+  PROJ_ROUNDS.set(c, 0); PROJ_EXTRA.delete(c);
+  const ops = [], fails = [];
+  for(const m of text.matchAll(/EDIT:\s*([^\s`]+)\s*\n```[^\n]*\n<<<<<<< SEARCH\n([\s\S]*?)\n=======\n([\s\S]*?)\n>>>>>>> REPLACE\s*\n```/g)) ops.push({ op:'edit', path: cleanProjPath(m[1]), find: m[2], repl: m[3] });
+  const noEdits = text.replace(/EDIT:\s*[^\s`]+\s*\n```[\s\S]*?```/g, '');
+  for(const m of noEdits.matchAll(/```[^\n]*\n([\s\S]*?)```/g)){
+    const body = m[1], first = body.split('\n', 1)[0];
+    const pm = first.match(/^\s*(?:<!--|\/\/|#|\/\*|--|;|')\s*(?:file(?:name)?\s*:\s*)?([\w.\-\/]*\.[A-Za-z0-9]{1,10}|[\w.\-\/]*(?:Dockerfile|Makefile))\s*(?:-->|\*\/)?\s*$/);
+    if(pm) ops.push({ op:'write', path: cleanProjPath(pm[1]), text: body.slice(first.length + 1).replace(/\n$/, '') });
+  }
+  for(const m of text.matchAll(/^\s*DELETE:\s*([^\s`]+)\s*$/gim)) ops.push({ op:'delete', path: cleanProjPath(m[1]) });
+  if(!ops.length) return;
+  const before = new Map(), done = [];
+  for(const o of ops){
+    if(!o.path){ fails.push('a path outside the project was refused'); continue; }
+    const f = PROJ.files.get(o.path);
+    if(f && f.private && !f.aiSees){ fails.push(o.path + ' is private: not changed'); continue; }
+    if(!before.has(o.path)) before.set(o.path, f ? (f.bin ? f.bytes : penc.encode(f.text)) : null);
+    try{
+      if(o.op === 'delete'){ if(!f){ fails.push(o.path + ': no such file'); continue; } await projDeleteFile(o.path); done.push('deleted ' + o.path); }
+      else if(o.op === 'write'){ await projSaveFile(o.path, penc.encode(unmask(o.path, o.text) + '\n')); done.push((f ? 'wrote ' : 'created ') + o.path); }
+      else { if(!f || f.bin){ fails.push(o.path + ': not a text file in the project'); continue; }
+        const find = unmask(o.path, o.find), repl = unmask(o.path, o.repl), n = f.text.split(find).length - 1;
+        if(n !== 1){ fails.push(o.path + ': the lines to change were ' + (n ? 'found ' + n + ' times' : 'not found')); continue; }
+        await projSaveFile(o.path, penc.encode(f.text.replace(find, ()=> repl))); done.push('edited ' + o.path); }
+    }catch(e){ fails.push(o.path + ': ' + e.message); }
+  }
+  if(done.length){ PROJ.undo.push(before); if(PROJ.undo.length > 20) PROJ.undo.shift(); await projTouchMeta(); }
+  msg.projChanges = { done, fails, undoable: !!done.length, pid: PROJ.id, step: PROJ.undo.length };
+}
+async function projUndo(msg){
+  if(!PROJ || !msg.projChanges || msg.projChanges.pid !== PROJ.id || PROJ.undo.length !== msg.projChanges.step){ toast('Only the newest change can be undone, in an unlocked project', false); return; }
+  const before = PROJ.undo.pop();
+  for(const [p, bytes] of before){ if(bytes == null){ if(PROJ.files.has(p)) await projDeleteFile(p); } else await projSaveFile(p, bytes); }
+  await projTouchMeta(); msg.projChanges.undoable = false; msg.projChanges.undone = true; persist(); renderChat(); toast('Undone: the project is back as it was');
+}
+function addProjBar(d, m){
+  const pc = m.projChanges; if(!pc && !m.projNote) return;
+  const bar = document.createElement('div'); bar.className = 'filebar projbar';
+  if(m.projNote && !pc){ bar.innerHTML = `<span class="fn"><i data-lucide="folder-search"></i>project: ${esc(m.projNote)}</span>`; }
+  else bar.innerHTML = `<span class="fn"><i data-lucide="folder-check"></i>project: ${esc(pc.undone ? 'changes undone' : pc.done.length + ' change' + (pc.done.length === 1 ? '' : 's'))}${pc.fails.length ? ' · ' + pc.fails.length + ' skipped' : ''}</span><span class="fb">${pc.undoable ? '<button class="mbtn pu"><i data-lucide="undo-2"></i>undo</button>' : ''}<button class="mbtn pv"><i data-lucide="list"></i>details</button></span>`;
+  const bub = d.querySelector('.bubble'); (bub || d).appendChild(bar);
+  const pu = bar.querySelector('.pu'); if(pu) pu.onclick = ()=> projUndo(m);
+  const pv = bar.querySelector('.pv'); if(pv) pv.onclick = ()=> alertList('Project changes', [...pc.done, ...pc.fails.map(f=> 'skipped: ' + f)]);
+}
+function alertList(title, items){ projOpen(); $('#proj-body').innerHTML = `<div class="fh"><b>${esc(title)}</b></div><ul class="projul">${items.map(i=> '<li>' + esc(i) + '</li>').join('')}</ul><button class="btn" id="proj-back">Back</button>`; $('#proj-back').onclick = projRender; }
+
+// ---------- the Project window
+function projStatus(t){ const s = $('#proj-status'); if(s) s.textContent = t; }
+function projBar(){
+  const b = $('#projbar'); if(!b) return;
+  if(!PROJ || !OWNER){ b.style.display = 'none'; return; }
+  b.style.display = 'flex'; b.innerHTML = `<i data-lucide="folder-lock"></i><span>${esc(PROJ.name)} · ${PROJ.files.size} files · AI can edit · encrypted</span>`; icons();
+}
+function projOpen(){ openModal('projmodal'); }
+async function projRender(){
+  const body = $('#proj-body'); if(!body) return;
+  if(!OWNER){ body.innerHTML = '<p>Project folders are for owner and dev keys.</p>'; return; }
+  if(!PROJ){
+    const list = (await projList()).sort((a, b)=> b.updated - a.updated);
+    body.innerHTML = `<p class="fh">Pick a folder from the Files app. UNISON encrypts every file on this phone with a passphrase only you know (AES-256). The AI can then read, change, create and delete files in it, and you save the result back as a zip.</p>
+      <div class="fld"><label>New project</label><input type="text" id="proj-name" placeholder="project name" maxlength="60" autocomplete="off">
+      <input type="password" id="proj-pass" placeholder="passphrase (12+ characters)" autocomplete="new-password" style="margin-top:8px">
+      <input type="password" id="proj-pass2" placeholder="passphrase again" autocomplete="new-password" style="margin-top:8px">
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn primary" id="proj-pickdir"><i data-lucide="folder-open"></i>Choose folder</button><button class="btn" id="proj-pickfiles"><i data-lucide="files"></i>Choose files</button></div>
+      <div class="fh">.git, node_modules and build folders are skipped. The passphrase can't be recovered: forget it and the project can't be opened.</div></div>
+      ${list.length ? '<div class="fld"><label>Your projects (locked)</label>' + list.map(m=> `<div class="hostrow"><span>${esc(m.name)} · ${m.files} files</span><span style="display:flex;gap:4px"><button class="mbtn" data-popen="${esc(m.id)}">open</button><button class="mbtn" data-pdel="${esc(m.id)}">delete</button></span></div>`).join('') + '</div>' : ''}
+      <div class="fh" id="proj-status"></div>`;
+    const pick = (dir)=>{ const name = $('#proj-name').value.trim(), p1 = $('#proj-pass').value, p2 = $('#proj-pass2').value;
+      if(!name) return projStatus('Name the project first.'); if(p1.length < 12) return projStatus('Use a passphrase of 12 or more characters.'); if(p1 !== p2) return projStatus("The passphrases don't match.");
+      const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; if(dir){ inp.webkitdirectory = true; inp.setAttribute('webkitdirectory', ''); }
+      inp.onchange = async ()=>{ if(!inp.files.length) return; projStatus('encrypting…');
+        try{ const n = await projCreate(name, p1, inp.files); $('#proj-pass').value = $('#proj-pass2').value = ''; toast('Project ready: ' + n + ' files, encrypted'); projRender(); }
+        catch(e){ projStatus(e.message); } };
+      inp.click(); };
+    $('#proj-pickdir').onclick = ()=> pick(true); $('#proj-pickfiles').onclick = ()=> pick(false);
+    body.querySelectorAll('[data-popen]').forEach(b=> b.onclick = ()=>{
+      body.innerHTML = `<div class="fld"><label>Passphrase for ${esc((list.find(m=> m.id === b.dataset.popen) || {}).name || '')}</label><input type="password" id="proj-upass" autocomplete="current-password"><div style="display:flex;gap:8px;margin-top:10px"><button class="btn primary" id="proj-unlock">Unlock</button><button class="btn" id="proj-back">Back</button></div><div class="fh" id="proj-status"></div></div>`;
+      $('#proj-back').onclick = projRender; $('#proj-upass').focus();
+      const go = async ()=>{ projStatus('unlocking…'); try{ const n = await projUnlock(b.dataset.popen, $('#proj-upass').value); toast('Unlocked: ' + n + ' files'); projRender(); }catch(e){ projStatus(e.message); } };
+      $('#proj-unlock').onclick = go; $('#proj-upass').onkeydown = e=>{ if(e.key === 'Enter') go(); }; });
+    body.querySelectorAll('[data-pdel]').forEach(b=> b.onclick = async ()=>{
+      const m = list.find(x=> x.id === b.dataset.pdel); if(!confirm('Delete the encrypted project "' + (m && m.name) + '" from this phone? Your original folder in Files is not touched.')) return;
+      const recs = await ptx(['files'], 'readonly', t=> preq(t.objectStore('files').index('pid').getAllKeys(b.dataset.pdel)));
+      await ptx(['files', 'meta'], 'readwrite', t=>{ recs.forEach(k=> t.objectStore('files').delete(k)); t.objectStore('meta').delete(b.dataset.pdel); });
+      toast('Project deleted'); projRender(); });
+    icons(); return;
+  }
+  const paths = [...PROJ.files.keys()].sort();
+  body.innerHTML = `<div class="fld"><label>${esc(PROJ.name)} · ${paths.length} files · unlocked</label>
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn primary" id="proj-zip"><i data-lucide="download"></i>Save .zip</button><button class="btn" id="proj-new"><i data-lucide="file-plus"></i>New file</button><button class="btn" id="proj-undo"><i data-lucide="undo-2"></i>Undo</button><button class="btn" id="proj-lock"><i data-lucide="lock"></i>Lock</button></div>
+    <div class="fh">Ask in the chat ("add a dark mode to index.html", "fix the bug in app.js"): the AI edits these files directly. Private files <b>🔒</b> are never sent to the AI; tap one to allow it.</div></div>
+    <div class="projtree">${paths.map(p=>{ const f = PROJ.files.get(p); return `<button class="projrow" data-pf="${esc(p)}"><span>${f.private ? (f.aiSees ? '🔓 ' : '🔒 ') : ''}${esc(p)}</span><small>${f.bin ? 'binary · ' : ''}${f.size < 1024 ? f.size + ' B' : Math.round(f.size / 1024) + ' KB'}</small></button>`; }).join('')}</div>
+    <div class="fh" id="proj-status"></div>`;
+  $('#proj-lock').onclick = ()=>{ projLock(true); projRender(); };
+  $('#proj-zip').onclick = projZip;
+  $('#proj-undo').onclick = async ()=>{ if(!PROJ.undo.length) return projStatus('Nothing to undo.'); const before = PROJ.undo.pop(); for(const [p, bytes] of before){ if(bytes == null){ if(PROJ.files.has(p)) await projDeleteFile(p); } else await projSaveFile(p, bytes); } await projTouchMeta(); toast('Undid the last AI change'); projRender(); };
+  $('#proj-new').onclick = ()=> projEdit('');
+  body.querySelectorAll('[data-pf]').forEach(b=> b.onclick = ()=> projEdit(b.dataset.pf));
+  icons();
+}
+function projEdit(path){
+  const f = path ? PROJ.files.get(path) : null, body = $('#proj-body');
+  body.innerHTML = `<div class="fld"><label>${path ? esc(path) : 'New file'}</label>
+    ${path ? '' : '<input type="text" id="proj-epath" placeholder="folder/file.ext" autocomplete="off" autocapitalize="off" spellcheck="false">'}
+    ${f && f.bin ? '<p class="fh">Binary file: kept as is and included in the zip. It isn\'t shown to the AI.</p>' : `<textarea id="proj-etext" spellcheck="false" autocapitalize="off" style="width:100%;min-height:55vh;font:12.5px/1.5 var(--mono);margin-top:8px">${esc(f ? f.text : '')}</textarea>`}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${f && f.bin ? '' : '<button class="btn primary" id="proj-esave">Save</button>'}${f && f.private ? `<button class="btn" id="proj-eai">${f.aiSees ? 'Hide from AI' : 'Let the AI see this'}</button>` : ''}${f ? '<button class="btn" id="proj-edel">Delete</button>' : ''}<button class="btn" id="proj-back">Back</button></div><div class="fh" id="proj-status"></div></div>`;
+  $('#proj-back').onclick = projRender;
+  const sv = $('#proj-esave'); if(sv) sv.onclick = async ()=>{ const p = path || cleanProjPath($('#proj-epath').value); if(!p) return projStatus('That path isn\'t allowed.'); await projSaveFile(p, penc.encode($('#proj-etext').value)); await projTouchMeta(); toast('Saved ' + p + ' (encrypted)'); projRender(); };
+  const ai = $('#proj-eai'); if(ai) ai.onclick = ()=>{ if(!f.aiSees && !confirm('Send ' + path + ' to the AI when it helps? Secret-looking strings inside are still hidden.')) return; f.aiSees = !f.aiSees; projEdit(path); };
+  const dl = $('#proj-edel'); if(dl) dl.onclick = async ()=>{ if(!confirm('Delete ' + path + ' from the project?')) return; PROJ.undo.push(new Map([[path, f.bin ? f.bytes : penc.encode(f.text)]])); await projDeleteFile(path); await projTouchMeta(); projRender(); };
+}
+function projZip(){
+  const files = new Map(); for(const [p, f] of PROJ.files) files.set(p, f.bin ? f.bytes : penc.encode(f.text));
+  const base = PROJ.name.replace(/[^\w\-]+/g, '-').replace(/^-|-$/g, '') || 'project';
+  const u = URL.createObjectURL(makeZipBytes(files, base));
+  const a = document.createElement('a'); a.href = u; a.download = base + '.zip'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=> URL.revokeObjectURL(u), 20000);
+  toast('Saved ' + base + '.zip: open it in Files to unzip (this copy is not encrypted)');
+}
+function makeZipBytes(files, folder){
+  const parts = [], central = []; let off = 0;
+  const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xFFFF, dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF;
+  for(const [path, data] of files){
+    const name = penc.encode(folder + '/' + path), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(10, dt, true); h.setUint16(12, dd, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(h.buffer), name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(12, dt, true); c.setUint16(14, dd, true);
+    c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+    central.push(new Uint8Array(c.buffer), name); off += 30 + name.length + data.length;
+  }
+  const csize = central.reduce((a, b)=> a + b.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.size, true); e.setUint16(10, files.size, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type:'application/zip' });
+}
+document.addEventListener('click', e=>{ const t = e.target.closest('[data-proj]'); if(!t) return; if(!OWNER){ toast('Project folders are for owner and dev keys', false); return; } if(typeof hideMenu === 'function') hideMenu(); projOpen(); projRender(); });
+
 function hideMenu(){ $('#menu').classList.remove('on'); }
 $('#homebtn').addEventListener('click', ()=>{ closeDrawer(); showMenu(); });
 $('#menu').addEventListener('click', e=>{

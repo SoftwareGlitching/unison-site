@@ -565,8 +565,8 @@ html,body{max-width:100%;overflow-x:hidden}
     </div>
     <div class="fld owneronly">
       <label for="set-img">Image model (owner)</label>
-      <select id="set-img"><option value="flux">Flux.1 · Pollinations (open weights, uncensored)</option><option value="unison-real">UNISON Real · SDXL photoreal · automatic GPU (needs setup guide Part 3)</option></select>
-      <div class="fh">Only trusted, open-weight image models are listed. <b>UNISON Real</b> wakes up its own GPU automatically (the first picture after a break takes about 5 minutes). AI Horde image models are off until their workers can be verified.</div>
+      <select id="set-img"><option value="flux">Flux.1 · Pollinations (members' default)</option><option value="turbo">Turbo (SDXL) · Pollinations · fast</option></select>
+      <div class="fh">Test models to pick a Flux replacement. Everything marked <b>GPU</b> wakes up its own Kaggle GPU automatically (setup guide Part 3): the first picture after a break takes about 5 minutes, Chroma and the video models up to 30. Video models make short clips. Members always get Flux.</div>
     </div>
     <div class="fld owneronly">
       <label for="set-host">Your GPU (owner &amp; dev)</label>
@@ -906,8 +906,22 @@ function pickMain(names){ return names.find(n=> /venice/i.test(n) && !isVision(n
 
 /* ---- Owner: your own GPU sessions (Kaggle), joined with the connect code UNISON-GPU-Host prints.
    Saved on this device only. This browser talks straight to the session: no UNISON Cloud in between. */
+// owner test models for pictures and video, all on the automatic GPU (names must match worker.js SELF_MEDIA)
+const MEDIA = {
+  'unison-real':          { n:'UNISON Real · SDXL photoreal NSFW' },
+  'lustify-xl':           { n:'LUSTIFY! SDXL · photoreal NSFW' },
+  'nsfw-uncensored-xl':   { n:'NSFW Uncensored XL' },
+  'omnigenxl-nsfw':       { n:'OmnigenXL · NSFW/SFW' },
+  'pony-v6-xl-turbo':     { n:'Pony V6 XL Turbo · anime/cartoon NSFW' },
+  'juggernaut-xl-v9':     { n:'Juggernaut XL v9 · photoreal' },
+  'realvisxl-v5':         { n:'RealVisXL V5 · photoreal' },
+  'dreamshaper-xl-turbo': { n:'DreamShaper XL Turbo · fastest' },
+  'chroma1-hd':           { n:'Chroma1-HD · uncensored Flux-style (slow, experimental)' },
+  'ltx-video-2b':         { n:'LTX-Video 2B · video clip', video:true },
+  'wan2.1-t2v-1.3b':      { n:'Wan 2.1 1.3B · video clip', video:true },
+};
 const SELF_NAMES = { 'qwen4-35b-a3b-abliterated':'Qwen4 35B-A3B Abliterated', 'flint-v1.1-abliterated':'Flint v1.1 Abliterated',
-  'ripple-65b-abliterated':'Ripple 65B Abliterated', 'unison-real':'UNISON Real (SDXL photoreal)' };
+  'ripple-65b-abliterated':'Ripple 65B Abliterated', ...Object.fromEntries(Object.entries(MEDIA).map(([k, v])=> [k, v.n])) };
 const HOST_URL_RX = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$|^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/;
 /* UNISON Real's one rule: nothing involving minors (the GPU server checks this too). */
 const MINOR_RX = /\b(child(ren)?|kids?|minors?|under[\s-]?aged?|teen(s|age|ager|agers)?|pre[\s-]?teens?|tweens?|loli(con)?|shota(con)?|toddlers?|infants?|school\s*(girl|boy|kid)s?|jail\s*bait|(young|little)\s+(girl|boy)s?|daughters?|nieces?|(1[0-7]|[1-9])\s*(yo|y\/?o|years?[\s-]*old)|(elementary|middle|junior\s*high|high)\s*school(er)?s?|grade\s*school(er)?s?|(pre)?pubescent|childlike|underdeveloped)\b/i;
@@ -924,7 +938,7 @@ function parseHostCode(s){
   s = String(s || '').trim(); const m = s.match(/#host=([A-Za-z0-9_-]+)/); if(m) s = m[1];
   if(!/^[A-Za-z0-9_-]{40,800}$/.test(s)) throw new Error("That isn't a connect code");
   let j; try{ j = JSON.parse(atob(s.replace(/-/g,'+').replace(/_/g,'/') + '='.repeat((4 - s.length % 4) % 4))); }catch(e){ throw new Error("That isn't a connect code"); }
-  if(!j || j.v !== 1 || !HOST_URL_RX.test(String(j.u)) || typeof j.k !== 'string' || !/^[A-Za-z0-9_-]{24,200}$/.test(j.k) || !SELF_NAMES[j.m] || !['llm','img'].includes(j.kind))
+  if(!j || j.v !== 1 || !HOST_URL_RX.test(String(j.u)) || typeof j.k !== 'string' || !/^[A-Za-z0-9_-]{24,200}$/.test(j.k) || !SELF_NAMES[j.m] || !['llm','img','vid'].includes(j.kind))
     throw new Error("That code isn't from UNISON-GPU-Host");
   return j;
 }
@@ -937,7 +951,7 @@ async function addHost(code){
   finally{ clearTimeout(t); }
   const h = selfHosts(); h[j.m] = { u:j.u, k:j.k, kind:j.kind, at:Date.now() }; store.set('self_hosts', h);
   if(j.kind === 'llm'){ mergeSelf(); setActive('kag:' + j.m); }
-  else { settings.imgModel = 'unison-real'; store.set('settings', settings); }
+  else { settings.imgModel = j.m; store.set('settings', settings); }
   renderHosts(); syncSetFields();
   toast(SELF_NAMES[j.m] + ' connected');
 }
@@ -951,7 +965,7 @@ function renderHosts(){
   }));
 }
 /* ---- automatic GPU models (UNISON Cloud wakes them): status, wake button, model-list markers ---- */
-const GPU_NAMES = { 'unison-real':'UNISON Real (images)', 'flint-v1.1-abliterated':'Flint v1.1', 'qwen4-35b-a3b-abliterated':'Qwen4 35B-A3B', 'ripple-65b-abliterated':'Ripple 65B', 'whiterabbitneo-2.5-7b':'WhiteRabbitNeo 2.5 (pentest)' };
+const GPU_NAMES = { ...Object.fromEntries(Object.entries(MEDIA).map(([k, v])=> [k, v.n.split(' · ')[0] + (v.video ? ' (video)' : ' (images)')])), 'flint-v1.1-abliterated':'Flint v1.1', 'qwen4-35b-a3b-abliterated':'Qwen4 35B-A3B', 'ripple-65b-abliterated':'Ripple 65B', 'whiterabbitneo-2.5-7b':'WhiteRabbitNeo 2.5 (pentest)' };
 let GPU = {}, GPU_SETUP = '';
 async function refreshGpu(wake){
   if(!OWNER || !SITE_CFG.cloud || !(LICENSE && LICENSE.key)) return;
@@ -1055,7 +1069,9 @@ function addFileButtons(root){
     let name = (first.match(/^\s*(?:<!--|\/\/|#|\/\*|--|;|')\s*(?:file(?:name)?\s*:\s*)?([\w.\-\/]+\.[A-Za-z0-9]{1,8})\s*(?:-->|\*\/)?\s*$/) || [])[1] || '';
     let ext = name ? name.split('.').pop() : FILE_EXT[lang] || (/^\s*(<!doctype html|<html)/i.test(text) ? 'html' : 'txt');
     if(!name) name = /^(Dockerfile|Makefile)$/.test(ext) ? ext : 'unison-' + (i + 1) + '.' + ext;
+    const path = cleanPath(name);
     name = name.split('/').pop().replace(/[^\w.\-]/g, '_').slice(0, 80);
+    pre.dataset.path = path || name; pre.dataset.name = name;
     ext = name.includes('.') ? name.split('.').pop().toLowerCase() : name;
     const bar = document.createElement('div'); bar.className = 'filebar';
     bar.innerHTML = `<span class="fn"><i data-lucide="file-code-2"></i>${esc(name)}</span><span class="fb">`
@@ -1066,7 +1082,72 @@ function addFileButtons(root){
     bar.querySelector('.cc').onclick = ()=> copyText(text, ()=> toast('Copied ' + name));
     const pv = bar.querySelector('.pv'); if(pv) pv.onclick = ()=> previewFile(text, name);
   });
+  // a whole project: every file in this reply (or the whole chat) as one .zip
+  const files = [...root.querySelectorAll('pre[data-path]')];
+  if(files.length && !root.querySelector('.zipbar')){
+    const zb = document.createElement('div'); zb.className = 'filebar zipbar';
+    zb.innerHTML = `<span class="fn"><i data-lucide="folder-archive"></i>${files.length} file${files.length === 1 ? '' : 's'}</span><span class="fb">`
+      + (files.length > 1 ? '<button class="mbtn zr"><i data-lucide="download"></i>project .zip</button>' : '')
+      + '<button class="mbtn zc"><i data-lucide="archive"></i>all files in chat .zip</button></span>';
+    root.appendChild(zb);
+    const zr = zb.querySelector('.zr'); if(zr) zr.onclick = ()=> saveZip(collectFiles(root), zipName());
+    zb.querySelector('.zc').onclick = ()=> saveZip(collectFiles(document.getElementById('chat') || document.body), zipName());
+  }
   icons();
+}
+// "src/app.js" stays a folder path inside the zip; anything odd ("..", absolute paths) is flattened
+function cleanPath(p){
+  p = String(p || '').replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  if(!p || /(^|\/)\.\.(\/|$)/.test(p) || /^[a-z]:/i.test(p)) return '';
+  return p.split('/').map(s=> s.replace(/[^\w.\-]/g, '_').slice(0, 80)).filter(Boolean).slice(0, 8).join('/');
+}
+// later versions of the same file win, so "fix app.js" then zip gives the fixed one
+function collectFiles(root){
+  const out = new Map(); let n = 0;
+  root.querySelectorAll('pre[data-path] > code').forEach(code=>{
+    let p = code.parentElement.dataset.path;
+    if(/^unison-\d+\./.test(p)) p = 'file-' + (++n) + p.slice(p.indexOf('.'));
+    out.set(p, code.textContent);
+  });
+  return out;
+}
+function zipName(){
+  const c = typeof cur === 'function' ? cur() : null;
+  return ((c && c.title) || 'unison-project').replace(/^\W+/, '').replace(/[^\w\-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40).toLowerCase() || 'unison-project';
+}
+// a plain .zip (stored, no compression): opens in Files on iPhone, Windows Explorer, macOS and every unzip tool
+const CRC_T = (()=>{ const t = new Uint32Array(256); for(let n = 0; n < 256; n++){ let c = n; for(let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b){ let c = 0xFFFFFFFF; for(let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZip(files, folder){
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xFFFF,
+        dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF;
+  for(const [path, text] of files){
+    const name = enc.encode(folder + '/' + path), data = enc.encode(text), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, dt, true); h.setUint16(12, dd, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true);
+    h.setUint32(22, data.length, true); h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+    parts.push(new Uint8Array(h.buffer), name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+    c.setUint16(10, 0, true); c.setUint16(12, dt, true); c.setUint16(14, dd, true); c.setUint32(16, crc, true);
+    c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+    c.setUint32(42, off, true);
+    central.push(new Uint8Array(c.buffer), name);
+    off += 30 + name.length + data.length;
+  }
+  const csize = central.reduce((a, b)=> a + b.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.size, true); e.setUint16(10, files.size, true);
+  e.setUint32(12, csize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'application/zip' });
+}
+function saveZip(files, base){
+  if(!files.size){ toast('No files to zip yet', false); return; }
+  const u = URL.createObjectURL(makeZip(files, base));
+  const a = document.createElement('a'); a.href = u; a.download = base + '.zip'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=> URL.revokeObjectURL(u), 10000); toast('Saved ' + base + '.zip · ' + files.size + ' file' + (files.size === 1 ? '' : 's'));
 }
 function saveText(text, name, type){
   const u = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }));
@@ -1193,7 +1274,7 @@ function buildMsg(m, idx){
     const img = d.querySelector('.genimg');
     if(m.pending) d.querySelector('.imgload').firstChild.textContent = m.note || 'painting';
     else if(!m.url) d.querySelector('.imgload').textContent = 'not kept on this device (saves space) - tap redraw';
-    else img.src = m.url;
+    else if(!/^data:video\//.test(m.url)) img.src = m.url;
     img.onload = ()=>{ img.style.display='block'; const l=d.querySelector('.imgload'); l && l.remove(); };
     // Pictures try UNISON Cloud first; if that's busy they load straight from this device's connection,
     // then wait out the free image service's 15-second limit once before giving up.
@@ -1201,17 +1282,21 @@ function buildMsg(m, idx){
     img.onerror = ()=>{
       const l = d.querySelector('.imgload'); tries++;
       const seed = (String(m.url).match(/seed=(\d+)/) || [])[1] || Math.floor(Math.random() * 1e9);
-      if(tries === 1 && /\/img\?p=/.test(img.src)){ img.src = polliDirect(m.prompt, seed); return; }
+      if(tries === 1 && /\/img\?p=/.test(img.src)){ img.src = polliDirect(m.prompt, seed, m.model); return; }
       if(tries <= 2 && m.prompt){
         if(l) l.firstChild ? l.firstChild.textContent = 'image service is busy - trying again in 15s' : l.textContent = 'image service is busy - trying again in 15s';
-        setTimeout(()=>{ img.src = polliDirect(m.prompt, seed) + '&r=' + Date.now(); }, 15500); return;
+        setTimeout(()=>{ img.src = polliDirect(m.prompt, seed, m.model) + '&r=' + Date.now(); }, 15500); return;
       }
       if(l) l.textContent = 'image failed to load — check connection or try redraw';
     };
     img.addEventListener('click', ()=>{ $('#lbimg').src = m.url; $('#lightbox').classList.add('on'); });
-    d.querySelector('.dl').addEventListener('click', ()=> downloadURL(m.url, 'unison-image-' + m.t + '.png'));
+    if(m.url && /^data:video\//.test(m.url)){   // a video: show it as a player instead of a picture
+      const v = document.createElement('video'); v.src = m.url; v.controls = true; v.loop = true; v.muted = true; v.playsInline = true;
+      v.className = 'genimg'; v.style.display = 'block'; img.replaceWith(v); const l = d.querySelector('.imgload'); l && l.remove();
+    }
+    d.querySelector('.dl').addEventListener('click', ()=> downloadURL(m.url, 'unison-' + (m.video ? 'video-' : 'image-') + m.t + (m.video ? '.mp4' : m.model === 'flux' || m.model === 'turbo' ? '.png' : '.jpg')));
     d.querySelector('.red').addEventListener('click', ()=>{
-      if(m.model === 'unison-real'){ genImage(m.prompt, 'unison-real'); return; }
+      if(MEDIA[m.model]){ genImage(m.prompt, m.model); return; }
       m.url = m.url.replace(/&seed=\d+/, '&seed=' + Math.floor(Math.random()*1e9));
       persist(); renderChat();
     });
@@ -1285,53 +1370,69 @@ function renderWelcome(){
 async function genImage(prompt, forceModel){
   if(!prompt || !prompt.trim()){ toast('Type what to draw first, then hit the image button', false); return; }
   const im = OWNER ? (forceModel || settings.imgModel || 'flux') : 'flux';
-  if(im === 'unison-real'){
-    const h = selfHosts()['unison-real'];
+  if(MEDIA[im]){
+    const M = MEDIA[im], nm = M.n.split(' · ')[0], what = M.video ? 'video' : 'picture';
+    const h = selfHosts()[im];
     const auto = !!(SITE_CFG.cloud && LICENSE && LICENSE.key);
-    if(!h && !auto){ toast('UNISON Real needs UNISON Cloud - using Flux', false); return genImage(prompt, 'flux'); }
-    if(MINOR_RX.test(prompt) || MINOR_RX.test(prompt.replace(/[._]/g, ''))){ toast("UNISON Real won't make images involving minors", false); return; }
+    if(!h && !auto){ toast(nm + ' needs UNISON Cloud - using Flux', false); return genImage(prompt, 'flux'); }
+    if(MINOR_RX.test(prompt) || MINOR_RX.test(prompt.replace(/[._]/g, ''))){ toast(nm + " won't make images involving minors", false); return; }
     let c2 = cur(); if(!c2) c2 = newConv(true);
-    if(!c2.messages.length){ c2.title = '🖼 ' + prompt.trim().slice(0, 40); renderConvs(); }
-    const msg = { role:'assistant', kind:'image', prompt: prompt.trim(), url:'', pending:true, note:'painting', model:'unison-real', t: Date.now() };
+    if(!c2.messages.length){ c2.title = (M.video ? '🎬 ' : '🖼 ') + prompt.trim().slice(0, 40); renderConvs(); }
+    const msg = { role:'assistant', kind:'image', prompt: prompt.trim(), url:'', pending:true, note: M.video ? 'rendering your video' : 'painting', model: im, t: Date.now() };
     c2.messages.push(msg); renderChat();
     const setNote = n=>{ msg.note = n; const el = [...document.querySelectorAll('.imgload')].pop(); if(el && el.firstChild) el.firstChild.textContent = n; };
-    const ok = j=> /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(j && (j.image || j.url) || '');
+    const ok = u=> /^data:(image\/(jpeg|png|webp)|video\/mp4);base64,[A-Za-z0-9+\/=]+$/.test(u || '');
+    const sleep = ms=> new Promise(res=> setTimeout(res, ms));
+    const t0 = Date.now(); let url = '';
+    const mm = ()=> Math.floor((Date.now() - t0) / 60e3);
     try{
-      let j;
-      if(h){            // a session you connected by hand: straight from this browser
-        const ctrl = new AbortController(); const kill = setTimeout(()=> ctrl.abort(), 240000);
-        try{
-          const r = await fetch(h.u + '/generate', { method:'POST', signal: ctrl.signal, headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + h.k }, body: JSON.stringify({ prompt: prompt.trim() }) });
-          j = await r.json().catch(()=> ({}));
-          if(!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
-        }finally{ clearTimeout(kill); }
-      }else{            // automatic: UNISON Cloud wakes your GPU when it's asleep
-        const t0 = Date.now();
+      if(h){            // a session you connected by hand: straight from this browser, as a background job
+        const auth = { 'Content-Type':'application/json', Authorization:'Bearer ' + h.k };
+        let r = await fetch(h.u + '/jobs', { method:'POST', headers: auth, body: JSON.stringify({ prompt: prompt.trim() }) });
+        let j = await r.json().catch(()=> ({}));
+        if(r.status === 404){   // an older session: one waiting request
+          r = await fetch(h.u + '/generate', { method:'POST', headers: auth, body: JSON.stringify({ prompt: prompt.trim() }) });
+          j = await r.json().catch(()=> ({})); if(!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); url = j.image;
+        }else{
+          if(!r.ok || !j.id) throw new Error(j.error || ('HTTP ' + r.status));
+          for(;;){
+            await sleep(5000);
+            if(mm() > 30) throw new Error('took too long');
+            const r2 = await fetch(h.u + '/jobs/' + encodeURIComponent(j.id), { headers: auth });
+            const j2 = await r2.json().catch(()=> ({}));
+            if(!r2.ok) throw new Error(j2.error || ('HTTP ' + r2.status));
+            if(j2.status === 'done'){ url = j2.video || j2.image; break; }
+            if(j2.status === 'error') throw new Error(j2.error || 'the render failed');
+            setNote((M.video ? 'rendering your video' : 'painting') + ' · ' + mm() + ' min');
+          }
+        }
+      }else{            // automatic: UNISON Cloud wakes your GPU when it's asleep, then polls the render
+        let job = '';
         for(;;){
           const r = await fetch(SITE_CFG.cloud.replace(/\/+$/,'') + '/image', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + LICENSE.key },
-            body: JSON.stringify({ prompt: prompt.trim(), model:'unison-real' }) });
-          j = await r.json().catch(()=> ({}));
+            body: JSON.stringify(job ? { model: im, job } : { prompt: prompt.trim(), model: im }) });
+          const j = await r.json().catch(()=> ({}));
           if(r.status === 202){
-            if(Date.now() - t0 > 14 * 60e3) throw new Error('the GPU took too long to wake up - try again');
-            const mins = Math.max(1, 6 - Math.floor((Date.now() - t0) / 60e3));
-            setNote('waking up your image GPU · about ' + mins + ' min');
-            await new Promise(res=> setTimeout(res, Math.min(Math.max(Number(j.retry) || 15, 5), 30) * 1000));
+            if(mm() > 50) throw new Error('took too long - try again');
+            if(j.job){ job = j.job; setNote((M.video ? 'rendering your video' : 'painting') + (mm() ? ' · ' + mm() + ' min' : '')); }
+            else { const w = Number(j.wait) || 15; setNote('waking up the GPU for ' + nm + ' · up to ' + Math.max(1, Math.round(w / 2.5) - mm()) + ' min'); }
+            await sleep(Math.min(Math.max(Number(j.retry) || 15, 4), 30) * 1000);
             continue;
           }
           if(!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
-          break;
+          url = j.url; break;
         }
       }
-      if(!ok(j)) throw new Error('the picture came back empty');
-      msg.url = j.image || j.url; delete msg.pending; delete msg.note; persist(); renderChat();
+      if(!ok(url)) throw new Error('the ' + what + ' came back empty');
+      msg.url = url; if(/^data:video/.test(url)) msg.video = true; delete msg.pending; delete msg.note; persist(); renderChat();
     }catch(e){
       c2.messages = c2.messages.filter(x=> x !== msg); persist(); renderChat();
       if(/isn't set up|UNISON_KV|GH_DISPATCH|starts automatically once/i.test(e.message || '')){
         settings.imgModel = 'flux'; store.set('settings', settings); syncSetFields();
-        toast("UNISON Real isn't set up yet (guide Part 3) - using Flux", false);
+        toast(nm + " isn't set up yet (guide Part 3) - using Flux", false);
         return genImage(prompt, 'flux');
       }
-      toast('UNISON Real: ' + (e.name === 'AbortError'? 'took too long' : /failed to fetch|load failed|networkerror/i.test(e.message)? "couldn't reach it" : e.message), false);
+      toast(nm + ': ' + (e.name === 'AbortError'? 'took too long' : /failed to fetch|load failed|networkerror/i.test(e.message)? "couldn't reach it" : e.message), false);
     }
     return;
   }
@@ -1357,6 +1458,10 @@ async function genImage(prompt, forceModel){
     renderConvs();
   }
   const seed = Math.floor(Math.random()*1e9);
+  if(im === 'turbo'){        // owner test: Pollinations' Turbo (SDXL) model, straight from this device
+    c.messages.push({ role:'assistant', kind:'image', prompt, url: polliDirect(prompt, seed, 'turbo'), model:'turbo', t:Date.now() });
+    persist(); renderChat(); return;
+  }
   const url = SITE_CFG.cloud   // through UNISON Cloud, so the picture never names the model behind it (falls back to direct)
     ? SITE_CFG.cloud.replace(/\/+$/,'') + '/img?p=' + encodeURIComponent(prompt) + '&seed=' + seed
     : 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) + '?width=1024&height=1024&nologo=true&model=flux&seed=' + seed;
@@ -1373,7 +1478,7 @@ async function downloadURL(url, name){
     const a = document.createElement('a');
     a.href = u; a.download = name; a.click();
     setTimeout(()=> URL.revokeObjectURL(u), 4000);
-    toast('Image saved');
+    toast('Saved ' + name);
   }catch(e){
     // fallback: open in a new tab if fetch is blocked
     window.open(url, '_blank');
@@ -1543,7 +1648,7 @@ async function stream(c, depth){
      OpenAI-style content parts with data URLs) */
   // Keep the model on the newest message: only recent turns are sent, failed replies are left out,
   // pictures become a one-line note, and only the newest photos are sent again.
-  const FILES = 'When the user asks for a file, page, script or program, give the complete finished file in one fenced code block with its language (for example ```html), and put the file name as a comment on its first line (for example <!-- index.html --> or # main.py). Never leave parts out or write "rest of the code here". The chat turns each block into a file the user can save.';
+  const FILES = 'When the user asks for a file, page, script, app or project, build it completely. Give every file in its own fenced code block with its language (for example ```html), and put the file path as a comment on its first line (for example <!-- index.html -->, // src/app.js or # app/main.py). For a project, include every file it needs to run: the code, config files (package.json, requirements.txt, .env.example and so on) and a README.md with how to set it up and run it. Never leave parts out or write "rest of the code here". If it is too big for one reply, send as many complete files as fit, then end with: Say "continue" for the rest. The chat turns each block into a file and bundles them into a .zip the user can download.';
   const FOCUS = 'Always answer the newest user message. Earlier messages are background only: if the user changes the subject, corrects you or gives a new instruction, follow the newest one and drop the old task.';
   const sysText = [settings.sys, FOCUS, FILES, lastU && lastU.web ? lastU.web.ctx : ''].filter(Boolean).join('\n\n');
   const usable = c.messages.filter(m=> (m.role==='user'||m.role==='assistant') && !m.err && !m.pending)
@@ -1576,11 +1681,11 @@ async function stream(c, depth){
   const textOnlyMsgs = ()=> msgs.map(m=> Array.isArray(m.content) ? { role:m.role, content: m.content.map(p=> p.type === 'text'? p.text : '[photo]').join(' ') } : m);
   const url  = kag? kag.u + '/v1/chat/completions' : lanM? lanM[0] + '/v1/chat/completions' : relay? SITE_CFG.cloud.replace(/\/+$/,'') + '/chat' : cloud? OR_BASE + '/chat/completions' : baseURL() + '/api/chat';
   const body = kag
-    ? { model:'unison', messages:textOnlyMsgs(), stream:true, temperature:Number(settings.temp), max_tokens:2048, chat_template_kwargs:{ enable_thinking:false } }
+    ? { model:'unison', messages:textOnlyMsgs(), stream:true, temperature:Number(settings.temp), max_tokens:8000, chat_template_kwargs:{ enable_thinking:false } }
     : lanM
     ? { model: lanM[1], messages:msgs, stream:true, temperature:Number(settings.temp) }
     : relay
-    ? { messages:msgs, temperature:Number(settings.temp), ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
+    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: OWNER ? 8000 : 4000, ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
     : cloud
     ? { model, messages:msgs, stream:true, temperature:Number(settings.temp), usage:{include:true} }
     : { model, messages:msgs, stream:true, options:{ temperature:Number(settings.temp) } };
@@ -1602,7 +1707,8 @@ async function stream(c, depth){
   const t0 = performance.now();
 
   const paint = ts=>{
-    if(ts - lastPaint < 48) return;
+    // redraw less often as the reply grows: re-reading a long reply many times a second froze some phones
+    if(ts - lastPaint < Math.min(140 + acc.length / 25, 700)) return;
     lastPaint = ts;
     mc.innerHTML = md(acc) + '<span class="caret"></span>';
     scrollBottom();
@@ -2037,6 +2143,7 @@ function syncSetFields(){
   const imgSel = $('#set-img');
   if(imgSel){
     const have = new Set([...imgSel.options].map(o=> o.value));
+    if(OWNER) Object.entries(MEDIA).forEach(([v, M])=>{ if(!have.has(v)){ const o = document.createElement('option'); o.value = v; o.textContent = M.n + ' · GPU'; imgSel.appendChild(o); have.add(v); } });
     HORDE_IMAGE.forEach(m=>{ const v = 'horde:' + m.name; if(!have.has(v)){ const o = document.createElement('option'); o.value = v; o.textContent = 'AI Horde · ' + m.name + ' (' + m.workers + ')'; imgSel.appendChild(o); } });
     imgSel.value = settings.imgModel || 'flux';
     if(!imgSel.value) imgSel.value = 'flux';

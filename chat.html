@@ -481,6 +481,32 @@ html,body{max-width:100%;overflow-x:hidden}
 .srcs a{font:11.5px var(--mono);color:var(--muted);border:1px solid var(--line2);border-radius:6px;padding:4px 8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none}
 .srcs a:hover{color:var(--amber);border-color:var(--amber)}
 .srcs a b{color:var(--amber);font-weight:600;margin-right:4px}
+
+/* ---------- alive: chat animations ---------- */
+@media(prefers-reduced-motion:no-preference){
+  #main{background:radial-gradient(60% 45% at 50% 0%,rgba(0,255,102,.07),transparent 70%),var(--bg);background-size:140% 140%;animation:aurora 14s ease-in-out infinite alternate}
+  .topbar,#composer{background:transparent}
+  @keyframes aurora{from{background-position:0% 0%,0 0}to{background-position:100% 30%,0 0}}
+  .msg{animation:rise .45s cubic-bezier(.2,.9,.3,1.25) backwards}
+  #chatinner>.msg:not(:nth-last-child(-n+2)){animation:none}
+  .msg.user{transform-origin:100% 100%}.msg.ai{transform-origin:0 100%}
+  @keyframes rise{from{opacity:0;transform:translateY(14px) scale(.97)}}
+  .msg .bubble{transition:border-color .2s,box-shadow .2s}
+  .msg:hover .bubble{border-color:var(--line2);box-shadow:0 6px 24px rgba(0,255,102,.07)}
+  .msg.ai .bubble:has(.caret){animation:think 1.8s ease-in-out infinite}
+  @keyframes think{50%{border-color:var(--amber-line);box-shadow:0 0 22px rgba(0,255,102,.18)}}
+  .mc>.caret:only-child{width:8px;height:8px;border-radius:50%;margin:0 18px;box-shadow:-14px 0 var(--amber),14px 0 var(--amber);animation:dots 1s ease-in-out infinite}
+  @keyframes dots{50%{transform:translateY(-5px);opacity:.45}}
+  .welcome>*{animation:rise .6s ease backwards}
+  .welcome h1{animation-delay:.08s}.welcome .sub{animation-delay:.16s}.welcome .chips{animation-delay:.26s}
+  .chip:hover{transform:translateY(-3px);box-shadow:0 8px 20px rgba(0,255,102,.12)}
+  .chip{transition:transform .2s,box-shadow .2s,border-color .15s,color .15s}
+  #box{transition:border-color .2s,box-shadow .3s}
+  #box:focus-within{box-shadow:0 0 0 3px var(--amber-soft),0 0 28px rgba(0,255,102,.16)}
+  #send{transition:transform .15s}
+  #send:hover{transform:scale(1.08)}#send:active{transform:scale(.9)}
+}
+
 </style>
 </head>
 <body>
@@ -890,6 +916,11 @@ const OWNER_EXTRAS = [
   ['race:abl', '⚡ Fastest Uncensored — Auto-Race (trusted open-weight brains)'],
   ['orca:orca/orcacyber-flash-1.0', '★ best coding · 🛡 pentest · DeepSeek V4.1 Flash Abliterated · 748B · text + vision · OrcaRouter (paid)'],
   ['orca:orca/orcacyber-qwen3.8-flash-next', '★ coding · 🛡 pentest · Qwen3.8 Flash Next Abliterated · 177B MoE · text + vision · OrcaRouter (paid)'],
+  // Always-on free coding picks (OpenRouter, open weights, no GPU wake-up). Free ids rotate: re-check monthly.
+  ['nvidia/nemotron-3-ultra-550b-a55b:free', '★ best coding (free, always on) · NVIDIA Nemotron 3 Ultra · 550B MoE · 1M context · slower, smartest'],
+  ['recursive/flint-v1.1:free', '★ coding (free, always on) · Flint v1.1 · 40B MoE · built for coding agents · fast'],
+  ['google/gemma-4-31b-it:free', 'coding (free, always on) · Gemma 4 31B · 262K context · quick all-rounder'],
+  ['nvidia/nemotron-3.5-super-vl:free', 'coding + photos (free, always on) · Nemotron 3.5 Super VL · 1M context · reads screenshots'],
   ['self:qwen4-35b-a3b-abliterated', '★ coding (free) · Qwen4 35B-A3B Abliterated · automatic GPU (wakes in ~8 min)'],
   ['self:ripple-65b-abliterated', '★ coding (free, slow) · Ripple 65B Abliterated · dense · automatic GPU (wakes in ~10 min)'],
   ['self:flint-v1.1-abliterated', 'Flint v1.1 Abliterated · 40B MoE · fastest · free · automatic GPU (wakes in ~8 min)'],

@@ -1035,6 +1035,9 @@ function md(src){
   return '<p>' + esc(src).replace(/\n/g,'<br>') + '</p>';
 }
 
+function polliDirect(prompt, seed){
+  return 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt || '') + '?width=1024&height=1024&nologo=true&model=flux&referrer=unison&seed=' + seed;
+}
 /* ---- finished files: every code block in a reply can be saved as a real file (.html, .py, .lua…) ---- */
 const FILE_EXT = { html:'html', htm:'html', xml:'xml', svg:'svg', css:'css', scss:'scss', js:'js', javascript:'js', mjs:'js', jsx:'jsx', ts:'ts', typescript:'ts', tsx:'tsx',
   json:'json', py:'py', python:'py', lua:'lua', luau:'lua', sh:'sh', bash:'sh', shell:'sh', zsh:'sh', ps1:'ps1', powershell:'ps1', bat:'bat', cmd:'bat', batch:'bat',
@@ -1192,7 +1195,19 @@ function buildMsg(m, idx){
     else if(!m.url) d.querySelector('.imgload').textContent = 'not kept on this device (saves space) - tap redraw';
     else img.src = m.url;
     img.onload = ()=>{ img.style.display='block'; const l=d.querySelector('.imgload'); l && l.remove(); };
-    img.onerror = ()=>{ d.querySelector('.imgload').textContent = 'image failed to load — check connection or try redraw'; };
+    // Pictures try UNISON Cloud first; if that's busy they load straight from this device's connection,
+    // then wait out the free image service's 15-second limit once before giving up.
+    let tries = 0;
+    img.onerror = ()=>{
+      const l = d.querySelector('.imgload'); tries++;
+      const seed = (String(m.url).match(/seed=(\d+)/) || [])[1] || Math.floor(Math.random() * 1e9);
+      if(tries === 1 && /\/img\?p=/.test(img.src)){ img.src = polliDirect(m.prompt, seed); return; }
+      if(tries <= 2 && m.prompt){
+        if(l) l.firstChild ? l.firstChild.textContent = 'image service is busy - trying again in 15s' : l.textContent = 'image service is busy - trying again in 15s';
+        setTimeout(()=>{ img.src = polliDirect(m.prompt, seed) + '&r=' + Date.now(); }, 15500); return;
+      }
+      if(l) l.textContent = 'image failed to load — check connection or try redraw';
+    };
     img.addEventListener('click', ()=>{ $('#lbimg').src = m.url; $('#lightbox').classList.add('on'); });
     d.querySelector('.dl').addEventListener('click', ()=> downloadURL(m.url, 'unison-image-' + m.t + '.png'));
     d.querySelector('.red').addEventListener('click', ()=>{
@@ -1342,7 +1357,7 @@ async function genImage(prompt, forceModel){
     renderConvs();
   }
   const seed = Math.floor(Math.random()*1e9);
-  const url = SITE_CFG.cloud   // through UNISON Cloud, so the picture never names the model behind it
+  const url = SITE_CFG.cloud   // through UNISON Cloud, so the picture never names the model behind it (falls back to direct)
     ? SITE_CFG.cloud.replace(/\/+$/,'') + '/img?p=' + encodeURIComponent(prompt) + '&seed=' + seed
     : 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) + '?width=1024&height=1024&nologo=true&model=flux&seed=' + seed;
   c.messages.push({ role:'assistant', kind:'image', prompt, url, model:'flux', t:Date.now() });

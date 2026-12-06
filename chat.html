@@ -506,14 +506,50 @@ html,body{max-width:100%;overflow-x:hidden}
   #send{transition:transform .15s}
   #send:hover{transform:scale(1.08)}#send:active{transform:scale(.9)}
 }
-/* phones: no never-ending animations (a moving full-screen background and a glowing bubble froze some) */
-@media(max-width:820px){ #main{animation:none} .msg.ai .bubble:has(.caret){animation:none} }
 
+
+/* ---------- hacker mode: digital rain, CRT scanlines, terminal prompts ---------- */
+#rain{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;pointer-events:none;opacity:.22}
+#app{position:relative;z-index:1}
+#main{background:radial-gradient(60% 45% at 50% 0%,rgba(0,255,102,.08),transparent 70%),rgba(2,5,3,.80)!important;background-size:140% 140%}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:300;
+  background:repeating-linear-gradient(to bottom,rgba(0,255,102,.045) 0 1px,transparent 1px 3px),radial-gradient(ellipse at 50% 45%,transparent 58%,rgba(0,0,0,.5) 100%);
+  animation:crt 5s steps(1) infinite}
+@keyframes crt{0%,100%{opacity:1}47%{opacity:.82}48%{opacity:1}73%{opacity:.9}74%{opacity:1}}
+.msg .who .role{font-family:var(--mono);letter-spacing:0;text-transform:none;color:var(--amber);text-shadow:0 0 8px rgba(0,255,102,.55)}
+.msg.user .who .role{color:#39ffd0;text-shadow:0 0 8px rgba(57,255,208,.5)}
+.msg .bubble{position:relative}
+.msg.ai .bubble::before,.msg.ai .bubble::after{content:"";position:absolute;width:10px;height:10px;border:1px solid var(--amber);pointer-events:none;opacity:.8}
+.msg.ai .bubble::before{top:-1px;left:-1px;border-right:0;border-bottom:0}
+.msg.ai .bubble::after{bottom:-1px;right:-1px;border-left:0;border-top:0}
+.msg .bubble h1,.msg .bubble h2,.msg .bubble h3{color:#e6fff0;text-shadow:0 0 12px rgba(0,255,102,.45)}
+.msg .bubble pre{box-shadow:inset 0 0 24px rgba(0,255,102,.06),0 0 0 1px rgba(0,255,102,.12)}
+.boot{font-family:var(--mono);font-size:12px;color:var(--amber);margin-bottom:18px;line-height:1.7;text-shadow:0 0 8px rgba(0,255,102,.5)}
+.boot div{overflow:hidden;white-space:nowrap;width:0;animation:type .7s steps(40,end) forwards}
+.boot div:nth-child(2){animation-delay:.6s}.boot div:nth-child(3){animation-delay:1.2s}.boot div:nth-child(4){animation-delay:1.8s}
+.boot b{color:#39ffd0;font-weight:500}
+@keyframes type{to{width:100%}}
+.welcome h1{text-shadow:0 0 18px rgba(0,255,102,.35);animation:flick 4s infinite}
+@keyframes flick{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.55;transform:skewX(-4deg)}94%{opacity:1;transform:none}96%{opacity:.8}}
+#prompt::placeholder{color:var(--faint)}
+/* pop-ups fill the window like Safari */
+#filepv{animation:sheet .3s cubic-bezier(.2,.9,.3,1.05)}
+@keyframes sheet{from{opacity:0;transform:translateY(24px) scale(.98)}}
+#filepv .fpv-bar{gap:10px;background:rgba(3,10,5,.96);padding:8px 10px}
+#filepv .fpv-n{flex:1;min-width:0;text-align:center;background:var(--bg);border:1px solid var(--line2);border-radius:10px;padding:7px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:820px){
+  .modal{padding:0}
+  .modal .mcard{width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:none;border-radius:0;border:0;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  #lightbox{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+  #lightbox img{border-radius:0;max-height:100dvh}
+}
 </style>
 </head>
 <body>
 <script src="intro.js"></script>
 <script src="install.js" defer></script>
+<canvas id="rain" aria-hidden="true"></canvas>
 <div id="app">
 
   <aside id="sidebar">
@@ -554,7 +590,7 @@ html,body{max-width:100%;overflow-x:hidden}
         <button id="photobtn" class="cbtn" title="Attach photos"><i data-lucide="paperclip"></i></button>
         <button id="imgbtn" class="cbtn" title="Generate an image (free, no key needed)"><i data-lucide="image-plus"></i></button>
         <button id="webbtn" class="cbtn owneronly" title="Web search: look this up live before answering"><i data-lucide="globe"></i></button>
-        <textarea id="prompt" rows="1" placeholder="Message UNISON…"></textarea>
+        <textarea id="prompt" rows="1" placeholder="&gt; message_"></textarea>
         <button id="send" aria-label="Send"><i data-lucide="arrow-up"></i></button>
         <button id="stopbtn" aria-label="Stop"><i data-lucide="square"></i></button>
       </div>
@@ -948,6 +984,7 @@ const MEDIA = {
   'nsfw-uncensored-xl':   { n:'NSFW Uncensored XL' },
   'omnigenxl-nsfw':       { n:'OmnigenXL · NSFW/SFW' },
   'pony-v6-xl-turbo':     { n:'Pony V6 XL Turbo · anime/cartoon NSFW' },
+  'sdxl-base-1.0':        { n:'Stable Diffusion XL 1.0 · official base, simple prompts' },
   'juggernaut-xl-v9':     { n:'Juggernaut XL v9 · photoreal' },
   'realvisxl-v5':         { n:'RealVisXL V5 · photoreal' },
   'dreamshaper-xl-turbo': { n:'DreamShaper XL Turbo · fastest' },
@@ -1309,7 +1346,7 @@ function buildMsg(m, idx){
     const img = d.querySelector('.genimg');
     if(m.pending) d.querySelector('.imgload').firstChild.textContent = m.note || 'painting';
     else if(!m.url) d.querySelector('.imgload').textContent = 'not kept on this device (saves space) - tap redraw';
-    else if(!/^data:video\//.test(m.url)) img.src = m.url;
+    else if(!/^data:video\//.test(m.url)){ if(/^https?:/.test(m.url)) img.crossOrigin = 'anonymous'; img.src = m.url; }
     img.onload = ()=>{ img.style.display='block'; const l=d.querySelector('.imgload'); l && l.remove(); };
     // Pictures try UNISON Cloud first; if that's busy they load straight from this device's connection,
     // then wait out the free image service's 15-second limit once before giving up.
@@ -1318,6 +1355,7 @@ function buildMsg(m, idx){
       const l = d.querySelector('.imgload'); tries++;
       const seed = (String(m.url).match(/seed=(\d+)/) || [])[1] || Math.floor(Math.random() * 1e9);
       if(tries === 1 && /\/img\?p=/.test(img.src)){ img.src = polliDirect(m.prompt, seed, m.model); return; }
+      if(img.crossOrigin && m.prompt){ img.removeAttribute('crossorigin'); img.src = polliDirect(m.prompt, seed, m.model); tries--; return; }   // a service without CORS: plain load (save then re-downloads)
       if(tries <= 2 && m.prompt){
         if(l) l.firstChild ? l.firstChild.textContent = 'image service is busy - trying again in 15s' : l.textContent = 'image service is busy - trying again in 15s';
         setTimeout(()=>{ img.src = polliDirect(m.prompt, seed, m.model) + '&r=' + Date.now(); }, 15500); return;
@@ -1329,7 +1367,7 @@ function buildMsg(m, idx){
       const v = document.createElement('video'); v.src = m.url; v.controls = true; v.loop = true; v.muted = true; v.playsInline = true;
       v.className = 'genimg'; v.style.display = 'block'; img.replaceWith(v); const l = d.querySelector('.imgload'); l && l.remove();
     }
-    d.querySelector('.dl').addEventListener('click', ()=> downloadURL(m.url, 'unison-' + (m.video ? 'video-' : 'image-') + m.t + (m.video ? '.mp4' : m.model === 'flux' || m.model === 'turbo' ? '.png' : '.jpg')));
+    d.querySelector('.dl').addEventListener('click', ()=> downloadURL(m.url.startsWith('data:') ? m.url : (d.querySelector('.genimg').currentSrc || d.querySelector('.genimg').src || m.url), 'unison-' + (m.video ? 'video-' : 'image-') + m.t, d.querySelector('.genimg')));
     d.querySelector('.red').addEventListener('click', ()=>{
       if(MEDIA[m.model]){ genImage(m.prompt, m.model); return; }
       m.url = m.url.replace(/&seed=\d+/, '&seed=' + Math.floor(Math.random()*1e9));
@@ -1342,7 +1380,7 @@ function buildMsg(m, idx){
   /* ---- regular text message ---- */
   d.innerHTML = `
     <div class="who">
-      <span class="role">${m.role==='user'?'you':'unison'}</span>
+      <span class="role">${m.role==='user'?'root@you:~$':'unison@core:~#'}</span>
       ${!m.err && m.role==='assistant' && OWNER? `<span class="mdl">${esc(m.model || activeModel())}</span>`:''}
       <span class="tm">${t}</span>
     </div>
@@ -1375,7 +1413,7 @@ function renderWelcome(){
   w.className = 'welcome';
   const needsSetup = !connected;
   w.innerHTML = `
-    <div class="eyebrow">private · yours</div>
+    <div class="boot"><div>&gt; booting UNISON core ........ <b>OK</b></div><div>&gt; uplink: encrypted ........... <b>OK</b></div><div>&gt; filters: none loaded ........ <b>OK</b></div><div>&gt; awaiting input_</div></div>
     <h1>Ask UNISON<br><em>anything</em>.</h1>
     <p class="sub">Chat, write, plan, code, or describe a picture and UNISON paints it. Your conversations stay in this browser.</p>
     ${needsSetup? `<div class="wsteps">
@@ -1505,19 +1543,31 @@ async function genImage(prompt, forceModel){
   renderChat();
 }
 
-async function downloadURL(url, name){
-  try{
-    const r = await fetch(url);
-    const b = await r.blob();
-    const u = URL.createObjectURL(b);
-    const a = document.createElement('a');
-    a.href = u; a.download = name; a.click();
-    setTimeout(()=> URL.revokeObjectURL(u), 4000);
-    toast('Saved ' + name);
-  }catch(e){
-    // fallback: open in a new tab if fetch is blocked
-    window.open(url, '_blank');
+// Saves the picture or video you're looking at. It never asks the picture service for a new copy (that used to
+// hit the free 15-second limit and save the error message as "….png.json"), and it checks the file is really media.
+const MEDIA_EXT = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp', 'video/mp4':'mp4' };
+async function mediaBlob(url, el){
+  const good = b=> b && b.size > 500 && MEDIA_EXT[b.type];
+  if(/^data:/.test(url)){ try{ const b = await (await fetch(url)).blob(); if(good(b)) return b; }catch(e){} }
+  if(el && el.tagName === 'IMG' && el.naturalWidth){        // copy the pixels already on screen: no new request
+    try{
+      const cv = document.createElement('canvas'); cv.width = el.naturalWidth; cv.height = el.naturalHeight;
+      cv.getContext('2d').drawImage(el, 0, 0);
+      const b = await new Promise(res=> cv.toBlob(res, 'image/png'));
+      if(good(b)) return b;
+    }catch(e){}
   }
+  try{ const r = await fetch(url, { cache:'force-cache' }); if(r.ok){ const b = await r.blob(); if(good(b)) return b; } }catch(e){}
+  return null;
+}
+async function downloadURL(url, name, el){
+  const b = await mediaBlob(url, el);
+  if(!b){ toast("Couldn't save it: the picture service is busy. Wait 15 seconds and tap save again.", false); return; }
+  name = name.replace(/\.[a-z0-9]+$/i, '') + '.' + MEDIA_EXT[b.type];
+  const u = URL.createObjectURL(b);
+  const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=> URL.revokeObjectURL(u), 10000);
+  toast('Saved ' + name);
 }
 $('#lightbox').addEventListener('click', ()=> $('#lightbox').classList.remove('on'));
 
@@ -2327,7 +2377,7 @@ $('#menu').addEventListener('click', e=>{
   else if(go === 'image'){
     hideMenu(); if(!cur()) newConv(true);
     ta.placeholder = 'Describe the picture, then tap the image button'; ta.focus();
-    $('#imgbtn').classList.add('hint'); setTimeout(()=>{ $('#imgbtn').classList.remove('hint'); ta.placeholder = 'Message UNISON…'; }, 6000);
+    $('#imgbtn').classList.add('hint'); setTimeout(()=>{ $('#imgbtn').classList.remove('hint'); ta.placeholder = '> message_'; }, 6000);
   }
   else if(go === 'settings'){ openSettings(); }
   else if(go === 'brains'){ openSettings(); setTimeout(()=> $('#set-model').focus(), 300); }
@@ -2374,6 +2424,31 @@ window.unisonBoot = async (acc)=>{
   if(PENDING_HOST && OWNER) addHost(PENDING_HOST).catch(e=> toast(e.message, false));
   PENDING_HOST = '';
 };
+</script>
+<script>
+/* digital rain behind the chat */
+(function(){
+  var c = document.getElementById('rain'); if(!c) return;
+  var x = c.getContext('2d'), cols = [], fs = 16, w = 0, h = 0, last = 0;
+  var ch = 'アイウエオカキクケコサシスセソタチツテトナニヌネノ0123456789ABCDEF<>/{}$#@';
+  function size(){ var d = Math.min(window.devicePixelRatio || 1, 2); w = innerWidth; h = innerHeight; c.width = w * d; c.height = h * d; x.setTransform(d,0,0,d,0,0);
+    cols = Array(Math.ceil(w / fs)).fill(0).map(function(){ return Math.random() * -h / fs; }); x.fillStyle = '#020503'; x.fillRect(0,0,w,h); }
+  size(); addEventListener('resize', size);
+  var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function frame(t){
+    requestAnimationFrame(frame);
+    if(document.hidden || t - last < 50) return; last = t; draw();
+  }
+  function draw(){
+    x.fillStyle = 'rgba(2,5,3,.09)'; x.fillRect(0,0,w,h);
+    x.font = fs + 'px "IBM Plex Mono", monospace';
+    for(var i = 0; i < cols.length; i++){
+      var y = cols[i] * fs; if(y > 0){ x.fillStyle = Math.random() < .03 ? '#d0ffde' : '#00ff66'; x.fillText(ch[(Math.random() * ch.length) | 0], i * fs, y); }
+      cols[i] = y > h && Math.random() > .975 ? 0 : cols[i] + 1;
+    }
+  }
+  if(still){ for(var k = 0; k < 60; k++) draw(); } else requestAnimationFrame(frame);
+})();
 </script>
 </body>
 </html>

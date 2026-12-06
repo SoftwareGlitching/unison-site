@@ -46,6 +46,38 @@
   footer #status.bad { color:var(--bad); }
   .tabs { display:none; }
   label.chk { display:flex; gap:6px; align-items:center; font:12px var(--mono); color:var(--dim); white-space:nowrap; }
+  footer #capinfo { color:var(--accent2); white-space:nowrap; }
+  /* full-window browser (Safari-style) */
+  #browser { position:fixed; inset:0; z-index:80; display:none; flex-direction:column; background:var(--bg);
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); height:100vh; height:100dvh; }
+  #browser.on { display:flex; animation:bopen .28s cubic-bezier(.2,.9,.3,1.1); }
+  @keyframes bopen { from { opacity:0; transform:scale(.96) translateY(12px); } }
+  #browser .bbar { display:flex; gap:6px; padding:8px; border-bottom:1px solid var(--line2); background:rgba(3,10,5,.96); }
+  #browser .bbar input { flex:1; min-width:0; text-align:center; border-radius:10px; }
+  #browser .bbar input:focus { text-align:left; }
+  #browser iframe { flex:1; width:100%; border:0; background:#fff; }
+  .bprog { height:2px; background:linear-gradient(90deg,transparent,var(--accent),var(--accent2),transparent); background-size:200% 100%; opacity:0; transition:opacity .2s; }
+  .bprog.on { opacity:1; animation:prog 1s linear infinite; }
+  @keyframes prog { to { background-position:-200% 0; } }
+  /* hacker mode */
+  #rain { position:fixed; inset:0; width:100vw; height:100vh; z-index:0; pointer-events:none; opacity:.25; }
+  .app { position:relative; z-index:1; }
+  header, .bar, footer { background:rgba(3,10,5,.82) !important; backdrop-filter:blur(2px); }
+  .pane .lab { background:rgba(2,8,4,.85); }
+  textarea#code { background:rgba(2,8,4,.88); text-shadow:0 0 6px rgba(0,255,102,.25); }
+  header h1 { position:relative; animation:wsflick 5s infinite; }
+  header h1::after { content:"_"; color:var(--accent); animation:wsblink 1s steps(1) infinite; }
+  @keyframes wsblink { 50% { opacity:0; } }
+  @keyframes wsflick { 0%,100% { opacity:1; } 91% { opacity:1; } 92% { opacity:.5; transform:skewX(-6deg); text-shadow:-2px 0 #39ffd0, 2px 0 #ff4df0; } 93% { opacity:1; transform:none; } }
+  footer #status::before { content:"root@studio:~# "; color:var(--accent); }
+  .btn { transition:border-color .15s, color .15s, box-shadow .2s, transform .1s; }
+  .btn:hover { box-shadow:0 0 14px rgba(0,255,102,.25); }
+  .btn:active { transform:scale(.95); }
+  .btn.primary { box-shadow:0 0 18px rgba(0,255,102,.35); animation:wspulse 2.4s ease-in-out infinite; }
+  @keyframes wspulse { 50% { box-shadow:0 0 28px rgba(0,255,102,.6); } }
+  .pane.pv { box-shadow:inset 0 0 0 1px rgba(0,255,102,.15); }
+  body::after { content:""; position:fixed; inset:0; pointer-events:none; z-index:60; background:radial-gradient(ellipse at 50% 45%, transparent 60%, rgba(0,0,0,.45)); animation:wscrt 6s steps(1) infinite; }
+  @keyframes wscrt { 0%,100% { opacity:1; } 48% { opacity:.8; } 49% { opacity:1; } }
   /* gate */
   #gate { position:fixed; inset:0; z-index:100; background:var(--bg); display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; }
   #gate .card { max-width:420px; border:1px solid var(--line2); border-radius:10px; background:var(--panel); padding:28px 22px; }
@@ -57,6 +89,7 @@
     header { padding:8px 10px; } header h1 { font-size:13px; } header a { padding:5px 8px; font-size:12px; }
     .bar .grp { flex-wrap:wrap; width:100%; }
     .bar .grp input[type=text] { flex:1 1 140px; }
+    .bar .grp input#crawlMax { flex:0 0 58px; }
     .bar .grp select { flex:1 1 120px; max-width:100%; }
     .ask { flex:1 1 100%; flex-wrap:wrap; } .ask input { flex:1 1 100%; } .ask select { flex:1 1 auto; }
     .tabs { flex-wrap:wrap; }
@@ -71,6 +104,7 @@
 </head>
 <body>
 <div id="gate"><div class="card"><h2>WEB STUDIO</h2><p id="gate-msg">Checking your key…</p><a class="btn" href="chat.html">Back to chat</a></div></div>
+<canvas id="rain" aria-hidden="true"></canvas>
 <div class="app">
   <header>
     <h1>WEB STUDIO</h1><span class="sp"></span>
@@ -85,7 +119,15 @@
     <div class="grp">
       <input type="text" id="cloneUrl" placeholder="https://site-to-clone.com" spellcheck="false" autocapitalize="off" style="width:200px">
       <button class="btn" id="cloneBtn">Clone</button>
-      <label class="chk" title="Remove the cloned site's scripts (safer, and usually still looks right)"><input type="checkbox" id="noScripts" checked> strip scripts</label>
+      <label class="chk" title="Remove the cloned site's scripts in the preview (the site dump always keeps them)"><input type="checkbox" id="noScripts"> strip scripts</label>
+    </div>
+    <div class="grp" id="capgrp">
+      <select id="sites" title="Captured sites"><option value="">captured sites…</option></select>
+      <select id="pages" title="Captured pages of this site"><option value="">pages…</option></select>
+      <button class="btn" id="crawlBtn" title="Follow this site's links and capture every page and file">Crawl</button>
+      <input type="text" id="crawlMax" value="40" title="Most pages to crawl" style="width:52px" inputmode="numeric">
+      <button class="btn primary" id="zipBtn" title="The whole captured site as one .zip that works offline">Site .zip</button>
+      <button class="btn" id="forgetBtn" title="Delete this site's capture from this device">Forget</button>
     </div>
     <div class="ask">
       <input type="text" id="ask" placeholder="Tell UNISON what to change: make the header green, add a contact form…" spellcheck="false">
@@ -96,7 +138,7 @@
       <button class="btn" id="undoBtn" title="Undo (Ctrl+Z outside the editor)">Undo</button>
       <button class="btn" id="redoBtn" title="Redo">Redo</button>
       <button class="btn" id="dlBtn">Download</button>
-      <button class="btn" id="popBtn" title="Open the preview in its own window">Pop out</button>
+      <button class="btn" id="popBtn" title="Open the preview full-window, like Safari">Full window</button>
       <div class="tabs"><button class="btn" id="tabCode">Code</button><button class="btn" id="tabPrev">Preview</button></div>
     </div>
   </div>
@@ -104,9 +146,30 @@
     <div class="pane ed"><div class="lab"><span>HTML</span><span id="size">0 chars</span></div><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
     <div class="pane pv"><div class="lab"><span>PREVIEW · sandboxed</span><span id="pvnote">scripts run isolated from UNISON</span></div><iframe id="pv" sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer" title="Preview"></iframe></div>
   </div>
-  <footer><span id="status">ready</span><span id="cloudnote"></span></footer>
+  <footer><span id="status">ready</span><span id="capinfo"></span><span id="cloudnote"></span></footer>
+</div>
+<!-- full-window browser, like Safari: every page you open here is captured too -->
+<div id="browser" aria-hidden="true">
+  <div class="bbar">
+    <button class="btn" id="bBack" title="Back">&#9664;</button><button class="btn" id="bFwd" title="Forward">&#9654;</button>
+    <input type="text" id="bUrl" spellcheck="false" autocapitalize="off" autocomplete="off" inputmode="url">
+    <button class="btn" id="bGo" title="Go / reload">&#8635;</button><button class="btn" id="bClose" title="Close">&#10005;</button>
+  </div>
+  <div class="bprog" id="bProg"></div>
+  <iframe id="bv" sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer" title="Full-window preview"></iframe>
 </div>
 
+<script>
+(function(){ var c = document.getElementById('rain'); if(!c) return; var x = c.getContext('2d'), cols = [], fs = 15, w = 0, h = 0, last = 0;
+  var ch = '01アイウエオカキクケコサシスセソ<>/{}$#ABCDEF';
+  function size(){ var d = Math.min(devicePixelRatio || 1, 2); w = innerWidth; h = innerHeight; c.width = w * d; c.height = h * d; x.setTransform(d,0,0,d,0,0); cols = Array(Math.ceil(w / fs)).fill(0).map(function(){ return Math.random() * -h / fs; }); }
+  size(); addEventListener('resize', size);
+  function draw(){ x.fillStyle = 'rgba(2,5,3,.1)'; x.fillRect(0,0,w,h); x.font = fs + 'px monospace';
+    for(var i = 0; i < cols.length; i++){ var y = cols[i] * fs; if(y > 0){ x.fillStyle = Math.random() < .04 ? '#d0ffde' : '#00ff66'; x.fillText(ch[(Math.random() * ch.length) | 0], i * fs, y); } cols[i] = y > h && Math.random() > .975 ? 0 : cols[i] + 1; } }
+  function frame(t){ requestAnimationFrame(frame); if(document.hidden || t - last < 55) return; last = t; draw(); }
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){ for(var k = 0; k < 60; k++) draw(); } else requestAnimationFrame(frame);
+})();
+</script>
 <script type="module">
 import { current } from "./account.js";
 const $ = (id) => document.getElementById(id);
@@ -155,7 +218,7 @@ let timer = 0;
 function render() {
   $("size").textContent = code.value.length.toLocaleString() + " chars";
   clearTimeout(timer);
-  timer = setTimeout(() => { if (code.value !== last) { last = code.value; pv.srcdoc = code.value; } }, 350);
+  timer = setTimeout(() => { if (code.value !== last) { last = code.value; pv.srcdoc = previewHTML(code.value); if (CUR) saveEdit(code.value); } }, 350);
 }
 code.addEventListener("input", () => { store.set("draft", code.value); render(); });
 code.addEventListener("keydown", (e) => {
@@ -190,12 +253,6 @@ $("dlBtn").onclick = () => {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([code.value], { type: "text/html" })); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000); status("downloaded " + name);
 };
-$("popBtn").onclick = () => {
-  const w = window.open("", "_blank"); if (!w) return status("allow pop-ups to use this", true);
-  w.document.write('<!DOCTYPE html><title>Preview</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style><iframe sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer"></iframe>');
-  w.document.close(); w.document.querySelector("iframe").srcdoc = code.value; w.opener = null;
-};
-
 // ---------- relay helpers (owner key; the relay checks it on the server)
 async function relay(path, body) {
   if (!CLOUD) throw new Error("UNISON Cloud isn't connected yet");
@@ -204,22 +261,376 @@ async function relay(path, body) {
   return r;
 }
 
-// ---------- clone a page
+// ---------- site capture: clone a page, then every page you open and every file they load joins that site's dump
+const bv = $("bv");
+const NAV_JS = "(function(){var P=function(m){try{parent.postMessage(m,'*')}catch(e){}};"
+ + "document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href')||'';if(!h||h.charAt(0)==='#'||/^(javascript|mailto|tel|sms):/i.test(h))return;e.preventDefault();P({unisonNav:a.href});},true);"
+ + "document.addEventListener('submit',function(e){var f=e.target;if(String(f.method||'get').toLowerCase()!=='get')return;e.preventDefault();try{var u=new URL(f.getAttribute('action')||'',document.baseURI);new FormData(f).forEach(function(v,k){if(typeof v==='string')u.searchParams.set(k,v)});P({unisonNav:u.href});}catch(x){}},true);"
+ + "var seen={},buf=[],t=0;function rep(u){if(!u||seen[u]||!/^https?:/i.test(u))return;seen[u]=1;buf.push(u);clearTimeout(t);t=setTimeout(function(){P({unisonRes:buf.splice(0,400)})},400)}"
+ + "try{new PerformanceObserver(function(l){l.getEntries().forEach(function(e){rep(e.name)})}).observe({type:'resource',buffered:true})}catch(e){}"
+ + "var F=window.fetch;if(F)window.fetch=function(i,o){try{rep(new URL(typeof i==='string'?i:i.url,document.baseURI).href)}catch(e){}return F.apply(this,arguments)};"
+ + "var O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){try{rep(new URL(u,document.baseURI).href)}catch(e){}return O.apply(this,arguments)};})();";
+const SCRIPT_OPEN = "<scr" + "ipt>", SCRIPT_CLOSE = "</scr" + "ipt>";
+const MAX_FILES = 2500;
+let SITE = null, CUR = "";          // SITE = { origin, host, files: Map(key -> record) }
+const pending = new Set(), queue = [];
+let active = 0;
+
+// this device keeps each site's capture (IndexedDB), so a reload doesn't lose it
+const DB = await new Promise((res) => { try { const r = indexedDB.open("unison_ws_sites", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("files", { keyPath: "id" }).createIndex("site", "site");
+  r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch { res(null); } });
+const tx = (mode, fn) => new Promise((res) => { if (!DB) return res(null); try { const t = DB.transaction("files", mode), q = fn(t.objectStore("files"));
+  t.oncomplete = () => res(q && "result" in q ? q.result : null); t.onerror = t.onabort = () => res(null); } catch { res(null); } });
+const putRec = (r) => tx("readwrite", (st) => st.put(r));
+const loadSite = (origin) => tx("readonly", (st) => st.index("site").getAll(origin));
+async function dropSite(origin) { const all = await loadSite(origin) || []; await tx("readwrite", (st) => { all.forEach((r) => st.delete(r.id)); }); }
+
+const sameSite = (a, b) => a.replace(/^www\./, "") === b.replace(/^www\./, "");
+function normKey(u) { const x = new URL(u); x.hash = ""; return x.href; }
+const TEXT_EXT = /\.(css|m?js|json|map|html?|svg|txt|xml|webmanifest)$/i;
+const isText = (type, url) => /^text\/|json|javascript|ecmascript|xml|svg/i.test(type || "") || TEXT_EXT.test(new URL(url).pathname);
+const EXT = { "text/css":"css", "text/javascript":"js", "application/javascript":"js", "application/json":"json", "image/png":"png", "image/jpeg":"jpg",
+  "image/webp":"webp", "image/gif":"gif", "image/svg+xml":"svg", "image/x-icon":"ico", "image/vnd.microsoft.icon":"ico", "image/avif":"avif",
+  "font/woff2":"woff2", "font/woff":"woff", "font/ttf":"ttf", "font/otf":"otf", "video/mp4":"mp4", "audio/mpeg":"mp3", "application/pdf":"pdf" };
+function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+function localPath(url, page, type) {
+  const x = new URL(url);
+  let p; try { p = decodeURIComponent(x.pathname); } catch { p = x.pathname; }
+  p = p.replace(/[^\w.\-\/~@+]/g, "_").replace(/\/{2,}/g, "/").split("/").map((s) => s === ".." || s === "." ? "_" : s.slice(0, 120)).join("/");
+  p = sameSite(x.hostname, SITE.host) && x.hostname === SITE.host ? p.replace(/^\//, "") : "_ext/" + x.hostname + p;
+  if (page) {
+    if (!p || p.endsWith("/")) p += "index.html";
+    else if (/\.(php\d?|aspx?|jsp|cgi|htm)$/i.test(p)) p = p.replace(/\.[a-z0-9]+$/i, ".html");
+    else if (!/\.html$/i.test(p)) p += "/index.html";
+    if (x.search) p = p.replace(/\.html$/i, "_" + hash(x.search) + ".html");
+  } else {
+    if (!p || p.endsWith("/")) p += "index";
+    const hasExt = /\.[a-z0-9]{1,6}$/i.test(p.split("/").pop());
+    if (x.search && (!hasExt || /json|html/i.test(type || ""))) p += "_" + hash(x.search);
+    if (!/\.[a-z0-9]{1,6}$/i.test(p.split("/").pop()) && EXT[type]) p += "." + EXT[type];
+  }
+  return p;
+}
+function info() {
+  if (!SITE) { $("capinfo").textContent = ""; return; }
+  let pages = 0, files = 0, bytes = 0;
+  for (const r of SITE.files.values()) { r.page ? pages++ : files++; bytes += r.blob ? r.blob.size : (r.text || "").length; }
+  $("capinfo").textContent = `${SITE.host} · ${pages} page${pages === 1 ? "" : "s"} · ${files} file${files === 1 ? "" : "s"} · ${(bytes / 1048576).toFixed(1)} MB` + (queue.length + active ? ` · fetching ${queue.length + active}` : "");
+}
+function drawPages() {
+  const sel = $("pages"); if (!SITE) { sel.innerHTML = '<option value="">pages…</option>'; return; }
+  const pages = [...SITE.files.values()].filter((r) => r.page).sort((a, b) => a.path.localeCompare(b.path));
+  sel.innerHTML = '<option value="">pages (' + pages.length + ')…</option>' + pages.map((r) => `<option value="${r.key.replace(/"/g, "&quot;")}"${r.key === CUR ? " selected" : ""}>${r.path.replace(/[<&>"]/g, "")}</option>`).join("");
+}
+function drawSites() {
+  const list = store.get("sites", []);
+  $("sites").innerHTML = '<option value="">captured sites (' + list.length + ')…</option>' + list.map((o) => `<option value="${o.replace(/"/g, "&quot;")}"${SITE && SITE.origin === o ? " selected" : ""}>${new URL(o).host}</option>`).join("");
+}
+async function openSite(origin, keep) {
+  if (SITE && SITE.origin === origin) return;
+  SITE = { origin, host: new URL(origin).hostname, files: new Map() };
+  queue.length = 0; pending.clear();
+  if (!keep) for (const r of (await loadSite(origin)) || []) SITE.files.set(r.key, r);
+  const list = store.get("sites", []); if (!list.includes(origin)) { list.unshift(origin); store.set("sites", list.slice(0, 30)); }
+  drawSites(); drawPages(); info();
+}
+function save(r) { SITE.files.set(r.key, r); putRec(r); info(); }
+
+async function relayJSON(path, body) { return (await relay(path, body)).json(); }
+async function capturePage(u, show) {
+  let key = normKey(u);
+  if (!SITE.files.has(key) || !SITE.files.get(key).page) {
+    status("capturing " + u + " …"); progress(true);
+    let j;
+    try { j = await relayJSON("/read", { url: u, raw: true }); }
+    catch (e) { progress(false); if (/isn't a web page/i.test(e.message)) { want(u); status("that's a file, not a page: added to the dump"); return null; } throw e; }
+    const fk = normKey(j.url);
+    const rec = { id: SITE.origin + "|" + fk, site: SITE.origin, key: fk, url: j.url, page: true, type: "text/html", title: j.title || "", text: j.html || "" };
+    rec.path = localPath(j.url, true);
+    save(rec);
+    if (fk !== key) SITE.files.set(key, rec);            // the address redirected: both names lead here
+    key = fk;
+    discoverHTML(rec.text, j.url);
+    drawPages(); progress(false);
+  }
+  if (show) showPage(key);
+  return key;
+}
+function showPage(key) {
+  const r = SITE.files.get(key); if (!r) return;
+  CUR = r.key; code.value = r.text; last = ""; render(); drawPages();
+  $("bUrl").value = r.url; if ($("browser").classList.contains("on")) bv.srcdoc = previewHTML(r.text);
+  status("showing " + r.url + " · tap links in the preview to keep capturing");
+}
+let editT = 0;
+function saveEdit(html) {
+  const r = SITE && SITE.files.get(CUR); if (!r || r.text === html) return;
+  r.text = html; r.edited = true; clearTimeout(editT); editT = setTimeout(() => putRec(r), 800);
+}
+function previewHTML(html) {
+  if (!CUR || !SITE) return html;
+  const r = SITE.files.get(CUR);
+  let h = $("noScripts").checked ? html.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, "") : html;
+  const inject = `<base href="${(r ? r.url : CUR).replace(/"/g, "&quot;")}">` + SCRIPT_OPEN + NAV_JS + SCRIPT_CLOSE;
+  return /<head[^>]*>/i.test(h) ? h.replace(/<head[^>]*>/i, (m) => m + inject) : inject + h;
+}
+
+// what a page or stylesheet loads
+const ent = (v) => v.replace(/&amp;/g, "&").replace(/&#38;/g, "&").replace(/&quot;/g, '"').replace(/&#x2F;/gi, "/");
+const TAG_RX = /<([a-zA-Z][\w-]*)\b([^>]*)>/g, ATTR_RX = /([\w:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
+const ASSET_ATTR = /^(src|poster|data-src|data-lazy-src|data-original|data-bg|data-background|srcset|data-srcset|imagesrcset)$/i;
+const LINK_REL = /stylesheet|icon|preload|prefetch|modulepreload|manifest|apple-touch|mask-icon/i;
+function resolve(v, base) { v = ent(String(v).trim()); if (!v || /^(data|blob|javascript|mailto|tel|about|#)/i.test(v) || v.startsWith("#")) return null; try { const x = new URL(v, base); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; } }
+function srcsetURLs(v) { return String(v).split(",").map((s) => s.trim().split(/\s+/)[0]).filter(Boolean); }
+function pageLinks(html, base) {
+  const out = []; let m;
+  TAG_RX.lastIndex = 0;
+  while ((m = TAG_RX.exec(html))) {
+    if (!/^(a|area)$/i.test(m[1])) continue;
+    let a; ATTR_RX.lastIndex = 0;
+    while ((a = ATTR_RX.exec(m[2]))) if (/^href$/i.test(a[1])) { const u = resolve(a[3] ?? a[4] ?? a[5], base); if (u) out.push(u); }
+  }
+  return out;
+}
+function discoverHTML(html, base) {
+  let m;
+  TAG_RX.lastIndex = 0;
+  while ((m = TAG_RX.exec(html))) {
+    const tag = m[1].toLowerCase(), attrs = {}; let a; ATTR_RX.lastIndex = 0;
+    while ((a = ATTR_RX.exec(m[2]))) attrs[a[1].toLowerCase()] = a[3] ?? a[4] ?? a[5];
+    if (tag === "link") { if (attrs.href && LINK_REL.test(attrs.rel || "")) want(resolve(attrs.href, base)); if (attrs.imagesrcset) srcsetURLs(attrs.imagesrcset).forEach((u) => want(resolve(u, base))); continue; }
+    if (tag === "a" || tag === "area" || tag === "form" || tag === "base") continue;
+    if (tag === "meta" && /og:image|twitter:image/i.test(attrs.property || attrs.name || "") && attrs.content) { want(resolve(attrs.content, base)); continue; }
+    for (const [k, v] of Object.entries(attrs)) {
+      if (!ASSET_ATTR.test(k)) continue;
+      if (/srcset/i.test(k)) srcsetURLs(v).forEach((u) => want(resolve(u, base))); else want(resolve(v, base));
+    }
+    if (attrs.style) discoverCSS(ent(attrs.style), base);
+  }
+  html.replace(/<style[^>]*>([\s\S]*?)<\/style>/gi, (_, css) => { discoverCSS(css, base); return ""; });
+}
+function discoverCSS(css, base) {
+  css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (_, q, u) => { want(resolve(u, base)); return ""; });
+  css.replace(/@import\s+(['"])([^'"]+)\1/gi, (_, q, u) => { want(resolve(u, base)); return ""; });
+}
+function want(u) {
+  if (!u || !SITE) return;
+  let key; try { key = normKey(u); } catch { return; }
+  if (SITE.files.has(key) || pending.has(key) || SITE.files.size + pending.size >= MAX_FILES) return;
+  pending.add(key); queue.push(u); pump();
+}
+function pump() {
+  while (active < 6 && queue.length) {
+    const u = queue.shift(), site = SITE; active++; info();
+    fetchFile(u, site).catch(() => {}).finally(() => { active--; pending.delete(normKey(u)); info(); if (!queue.length && !active) status("all files captured · tap Site .zip to download the whole site"); else pump(); });
+  }
+}
+async function fetchFile(u, site) {
+  const r = await relay("/asset", { url: u });
+  if (site !== SITE) return;
+  const type = (r.headers.get("X-Asset-Type") || "").toLowerCase(), final = r.headers.get("X-Final-Url") || u;
+  const blob = await r.blob(), key = normKey(u);
+  const rec = { id: site.origin + "|" + key, site: site.origin, key, url: final, page: false, type };
+  if (isText(type, final) && blob.size < 6e6) {
+    rec.text = await blob.text();
+    if (/css/.test(type) || /\.css$/i.test(new URL(final).pathname)) discoverCSS(rec.text, final);
+  } else rec.blob = new Blob([blob], { type: type || "application/octet-stream" });
+  rec.path = localPath(final, false, type);
+  save(rec);
+}
+
+// ---------- browsing: links clicked in either preview are captured and opened
+let hist = [], hi = -1;
+async function navigate(u, push = true) {
+  let x; try { x = new URL(u); } catch { return; }
+  if (!SITE) { await openSite(x.origin); }
+  if (!sameSite(x.hostname, SITE.host)) {
+    want(u);
+    return status("that link leaves " + SITE.host + " (" + x.hostname + "): not captured. Clone it to capture that site too.", true);
+  }
+  try {
+    const key = await capturePage(x.href, true);
+    if (key && push) { hist = hist.slice(0, hi + 1); hist.push(key); hi = hist.length - 1; }
+  } catch (e) { progress(false); status("couldn't open " + u + ": " + e.message, true); }
+}
+window.addEventListener("message", (e) => {
+  if (e.source !== pv.contentWindow && e.source !== bv.contentWindow) return;
+  const d = e.data || {};
+  if (typeof d.unisonNav === "string" && d.unisonNav.length < 3000) navigate(d.unisonNav);
+  if (Array.isArray(d.unisonRes)) d.unisonRes.slice(0, 400).forEach((u) => typeof u === "string" && u.length < 3000 && want(u));   // the site's own traffic
+});
+function progress(on) { $("bProg").classList.toggle("on", !!on); }
+$("popBtn").onclick = () => { $("browser").classList.add("on"); $("browser").setAttribute("aria-hidden", "false"); bv.srcdoc = previewHTML(code.value); $("bUrl").value = CUR ? SITE.files.get(CUR).url : "page you're editing"; };
+$("bClose").onclick = () => { $("browser").classList.remove("on"); $("browser").setAttribute("aria-hidden", "true"); bv.srcdoc = ""; };
+$("bBack").onclick = () => { if (hi > 0) { hi--; showPage(hist[hi]); } };
+$("bFwd").onclick = () => { if (hi < hist.length - 1) { hi++; showPage(hist[hi]); } };
+const goBar = () => { let u = $("bUrl").value.trim(); if (!u) return; if (!/^https?:\/\//i.test(u)) u = "https://" + u; navigate(u); };
+$("bGo").onclick = () => { if (CUR && SITE && $("bUrl").value === SITE.files.get(CUR).url) bv.srcdoc = previewHTML(code.value); else goBar(); };
+$("bUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); goBar(); } });
+$("noScripts").onchange = () => { last = ""; render(); if ($("browser").classList.contains("on")) bv.srcdoc = previewHTML(code.value); };
+
+// ---------- clone: starts (or continues) that site's capture
 $("cloneBtn").onclick = async () => {
   let u = $("cloneUrl").value.trim(); if (!u) return status("paste an address to clone", true);
   if (!/^https?:\/\//i.test(u)) u = "https://" + u;
-  $("cloneBtn").disabled = true; status("cloning " + u + "…");
-  try {
-    const j = await (await relay("/read", { url: u, raw: true })).json();
-    let html = j.html || "";
-    if ($("noScripts").checked) html = html.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, "");
-    const base = `<base href="${j.url.replace(/"/g, "&quot;")}">`;
-    html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + "\n" + base) : base + "\n" + html;
-    setCode(html); status("cloned " + j.url + " · " + html.length.toLocaleString() + " chars");
-  } catch (e) { status("clone failed: " + e.message, true); }
+  let x; try { x = new URL(u); } catch { return status("that address doesn't look right", true); }
+  $("cloneBtn").disabled = true;
+  try { if (!SITE || !sameSite(SITE.host, x.hostname)) await openSite(x.origin); await navigate(x.href); }
   finally { $("cloneBtn").disabled = false; }
 };
+$("sites").onchange = async (e) => { const o = e.target.value; if (!o) return; await openSite(o); const first = [...SITE.files.values()].find((r) => r.page); if (first) showPage(first.key); status("opened your capture of " + SITE.host); };
+$("pages").onchange = (e) => { if (e.target.value) showPage(e.target.value); };
+$("forgetBtn").onclick = async () => {
+  if (!SITE) return status("no site open", true);
+  if (!confirm("Delete everything captured from " + SITE.host + " on this device?")) return;
+  await dropSite(SITE.origin); store.set("sites", store.get("sites", []).filter((o) => o !== SITE.origin));
+  status("forgot " + SITE.host); SITE = null; CUR = ""; drawSites(); drawPages(); info();
+};
 
+// ---------- crawl: follow the site's links for you
+let crawling = false;
+$("crawlBtn").onclick = async () => {
+  if (crawling) { crawling = false; return; }
+  if (!SITE || !CUR) return status("clone a page first", true);
+  const max = Math.min(Math.max(parseInt($("crawlMax").value, 10) || 40, 1), 300);
+  crawling = true; $("crawlBtn").textContent = "Stop";
+  const seen = new Set([...SITE.files.values()].filter((r) => r.page).map((r) => r.key));
+  const todo = [...SITE.files.values()].filter((r) => r.page).flatMap((r) => pageLinks(r.text, r.url));
+  let done = 0;
+  while (crawling && todo.length && done < max) {
+    const u = todo.shift(); let x; try { x = new URL(u); x.hash = ""; } catch { continue; }
+    if (!sameSite(x.hostname, SITE.host) || seen.has(x.href) || /\.(pdf|zip|png|jpe?g|gif|webp|svg|mp4|mp3|woff2?|css|js)$/i.test(x.pathname)) continue;
+    seen.add(x.href);
+    try { const k = await capturePage(x.href, false); if (k) { done++; const r = SITE.files.get(k); pageLinks(r.text, r.url).forEach((l) => todo.push(l)); status(`crawling ${SITE.host}: ${done}/${max} pages`); } }
+    catch (e) { /* skip pages that refuse */ }
+  }
+  crawling = false; $("crawlBtn").textContent = "Crawl";
+  status(`crawled ${done} new page${done === 1 ? "" : "s"} · files keep downloading in the background · then tap Site .zip`);
+};
+
+// ---------- the dump: one zip per site, links rewritten to the local copies, scripts kept
+const SHIM = "(function(){var M=window.__UNISON_MAP||{},B=window.__UNISON_PAGE||location.href;"
+ + "function L(u){try{var x=new URL(u,B);x.hash='';if(M[x.href])return M[x.href];x.search='';return M[x.href]||null}catch(e){return null}}"
+ + "var F=window.fetch;if(F)window.fetch=function(i,o){try{var l=L(typeof i==='string'?i:i.url);if(l)i=l}catch(e){}return F.call(this,i,o)};"
+ + "var O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){var a=[].slice.call(arguments);var l=L(u);if(l)a[1]=l;return O.apply(this,a)};})();";
+function buildMap() {
+  const map = {}, noQ = {};
+  for (const r of SITE.files.values()) {
+    map[r.key] = "/" + r.path; if (r.url) map[normKey(r.url)] = "/" + r.path;
+    const x = new URL(r.key); if (x.search) { x.search = ""; noQ[x.href] = noQ[x.href] === undefined ? "/" + r.path : null; }
+  }
+  for (const [k, v] of Object.entries(noQ)) if (v && !map[k]) map[k] = v;      // "style.css?v=3" also answers "style.css"
+  return map;
+}
+function mapURL(v, base, map) { const u = resolve(v, base); if (!u) return null; const x = new URL(u); const h = x.hash; x.hash = ""; return map[x.href] ? map[x.href] + h : null; }
+function rewriteCSS(css, base, map) {
+  return css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (all, q, u) => { const l = mapURL(u, base, map); return l ? `url("${l}")` : all; })
+            .replace(/@import\s+(['"])([^'"]+)\1/gi, (all, q, u) => { const l = mapURL(u, base, map); return l ? `@import "${l}"` : all; });
+}
+function rewriteHTML(r, map) {
+  let h = r.text.replace(/<base\b[^>]*>/gi, "").replace(/<meta[^>]+http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi, "");
+  h = h.replace(TAG_RX, (all, tag, attrs) => {
+    if (/^(script|style)$/i.test(tag) && !/=/.test(attrs)) return all;
+    const t = tag.toLowerCase();
+    const na = attrs.replace(ATTR_RX, (whole, k, _q, d, s1, bare) => {
+      const v = d ?? s1 ?? bare, key = k.toLowerCase();
+      if (key === "integrity" || key === "crossorigin" && t !== "img") return "";
+      let out = null;
+      if (/srcset/.test(key)) out = String(v).split(",").map((part) => { const bits = part.trim().split(/\s+/); const l = mapURL(bits[0], r.url, map); if (l) bits[0] = l; return bits.join(" "); }).join(", ");
+      else if (key === "href" || ASSET_ATTR.test(key) || key === "action" && false) { const l = mapURL(v, r.url, map); if (l) out = l; else if (key === "href" && /^(a|area)$/.test(t)) { const abs = resolve(v, r.url); if (abs) out = abs; } }
+      else if (key === "content" && /^https?:/i.test(v || "")) { const l = mapURL(v, r.url, map); if (l) out = l; }
+      else if (key === "style") out = rewriteCSS(ent(v), r.url, map);
+      return out == null ? whole : `${k}="${String(out).replace(/"/g, "&quot;")}"`;
+    });
+    return "<" + tag + na + ">";
+  });
+  h = h.replace(/(<style[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, a, css, b) => a + rewriteCSS(css, r.url, map) + b);
+  const head = "<scr" + "ipt src=\"/_unison/map.js\">" + SCRIPT_CLOSE + SCRIPT_OPEN + "window.__UNISON_PAGE=" + JSON.stringify(r.url).replace(/</g, "\\u003c") + ";" + SHIM + SCRIPT_CLOSE;
+  return /<head[^>]*>/i.test(h) ? h.replace(/<head[^>]*>/i, (m) => m + head) : head + h;
+}
+function rewriteJS(js) {     // absolute addresses of this site become site-root addresses, so they load the local copies
+  const hosts = [SITE.host, SITE.host.startsWith("www.") ? SITE.host.slice(4) : "www." + SITE.host].map((h) => h.replace(/\./g, "\\."));
+  return js.replace(new RegExp("https?:(\\\\?/\\\\?/)(" + hosts.join("|") + ")(?=[\\\\/\"'`])", "g"), "");
+}
+const SERVE_PY = `#!/usr/bin/env python3
+"""Runs this site dump on your computer: open http://localhost:8080 after starting it."""
+import http.server, os, socketserver, sys, webbrowser
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
+class H(http.server.SimpleHTTPRequestHandler):
+    def send_head(self):
+        p = self.translate_path(self.path)
+        if not os.path.exists(p) and os.path.exists(p + "/index.html"):
+            self.path = self.path.split("?")[0].rstrip("/") + "/index.html"
+        elif not os.path.exists(p) and "." not in os.path.basename(p):
+            self.path = "/index.html"          # single-page apps
+        return super().send_head()
+port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
+with socketserver.ThreadingTCPServer(("127.0.0.1", port), H) as s:
+    print(f"Serving on http://localhost:{port}  (Ctrl+C to stop)")
+    webbrowser.open(f"http://localhost:{port}/")
+    s.serve_forever()
+`;
+async function zipSite() {
+  if (!SITE || !SITE.files.size) return status("clone a site first", true);
+  if (queue.length + active) status("still fetching " + (queue.length + active) + " files: zipping what's here now…");
+  const map = buildMap(), files = new Map(), seenPath = new Set();
+  const enc = new TextEncoder();
+  for (const r of new Set(SITE.files.values())) {
+    if (seenPath.has(r.path)) continue; seenPath.add(r.path);
+    let data;
+    if (r.page) data = enc.encode(rewriteHTML(r, map));
+    else if (r.text != null) {
+      let t = r.text;
+      if (/css/.test(r.type) || /\.css$/i.test(r.path)) t = rewriteCSS(t, r.url, map);
+      else if (/javascript|json/.test(r.type) || /\.(m?js|json)$/i.test(r.path)) t = rewriteJS(t);
+      else if (/html/.test(r.type)) t = rewriteHTML({ ...r, text: t }, map);
+      data = enc.encode(t);
+    } else data = new Uint8Array(await r.blob.arrayBuffer());
+    files.set(r.path, data);
+  }
+  if (!files.has("index.html")) { const first = [...SITE.files.values()].find((r) => r.page); if (first) files.set("index.html", enc.encode(`<!DOCTYPE html><meta http-equiv="refresh" content="0;url=/${first.path}"><a href="/${first.path}">open the site</a>`)); }
+  files.set("_unison/map.js", enc.encode("window.__UNISON_MAP=" + JSON.stringify(map).replace(/</g, "\\u003c") + ";"));
+  files.set("serve.py", enc.encode(SERVE_PY));
+  files.set("START-mac.command", enc.encode('#!/bin/bash\ncd "$(dirname "$0")" && python3 serve.py\n'));
+  files.set("START-windows.bat", enc.encode('@echo off\r\ncd /d "%~dp0"\r\npython serve.py || py serve.py\r\npause\r\n'));
+  files.set("README.txt", enc.encode(`Site dump of ${SITE.origin} made with UNISON Web Studio (${new Date().toISOString().slice(0, 10)}).\n\n` +
+    `Run it: double-click START-windows.bat (Windows) or START-mac.command (Mac), or run "python3 serve.py". It opens http://localhost:8080.\n` +
+    `It needs to run as a site (not by double-clicking index.html), because the pages use site-root addresses like /css/style.css.\n` +
+    `Or upload this whole folder to any web host (GitHub Pages, Netlify, Cloudflare Pages) at the root of a domain.\n\n` +
+    `Scripts are kept. Links between captured pages and files point to the local copies; data the site loads in the background\n` +
+    `is answered from the copies UNISON captured (_unison/map.js). Pages you never opened still link to the live site.\n` +
+    `Pages: ${[...SITE.files.values()].filter((r) => r.page).length} · files: ${files.size}\n`));
+  const folder = SITE.host.replace(/[^\w.-]/g, "_");
+  const blob = makeZipBin(files, folder);
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = folder + "-site.zip"; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 20000);
+  status(`saved ${folder}-site.zip · ${files.size} files · ${(blob.size / 1048576).toFixed(1)} MB`);
+}
+$("zipBtn").onclick = () => zipSite().catch((e) => status("zip failed: " + e.message, true));
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZipBin(files, folder) {   // plain stored .zip: opens everywhere (Files on iPhone, Windows, macOS)
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xFFFF, dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF;
+  for (const [path, data] of files) {
+    const name = enc.encode(folder + "/" + path), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(10, dt, true); h.setUint16(12, dd, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(h.buffer), name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(12, dt, true); c.setUint16(14, dd, true);
+    c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+    if (/\.(command|py)$/.test(path)) c.setUint32(38, (0o100755 << 16) >>> 0, true), c.setUint16(4, 0x0314, true);   // runnable on Mac
+    c.setUint32(42, off, true);
+    central.push(new Uint8Array(c.buffer), name); off += 30 + name.length + data.length;
+  }
+  const csize = central.reduce((a, b) => a + b.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.size, true); e.setUint16(10, files.size, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: "application/zip" });
+}
+drawSites();
 // ---------- AI edit: send the page + the request, get the whole updated page back
 $("askBtn").onclick = async () => {
   const ask = $("ask").value.trim(); if (!ask) return status("type what to change first", true);
@@ -230,7 +641,7 @@ $("askBtn").onclick = async () => {
     { role: "user", content: "Current page:\n```html\n" + code.value + "\n```\n\nChange to make: " + ask },
   ];
   try {
-    const r = await relay("/chat", { messages, temperature: 0.3, max_tokens: 4000, ...($("brain").value ? { model: $("brain").value } : {}) });
+    const r = await relay("/chat", { messages, temperature: 0.3, max_tokens: 8000, ...($("brain").value ? { model: $("brain").value } : {}) });
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "", out = "";
     for (;;) {
       const { value, done } = await reader.read(); if (done) break;

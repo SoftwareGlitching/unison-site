@@ -1346,8 +1346,12 @@ function buildMsg(m, idx){
     const img = d.querySelector('.genimg');
     if(m.pending) d.querySelector('.imgload').firstChild.textContent = m.note || 'painting';
     else if(!m.url) d.querySelector('.imgload').textContent = 'not kept on this device (saves space) - tap redraw';
+    else if(LOCAL_IMG.has(m)) img.src = LOCAL_IMG.get(m);   // already copied: redrawing the chat never re-downloads
     else if(!/^data:video\//.test(m.url)){ if(/^https?:/.test(m.url)) img.crossOrigin = 'anonymous'; img.src = m.url; }
-    img.onload = ()=>{ img.style.display='block'; const l=d.querySelector('.imgload'); l && l.remove(); };
+    img.onload = ()=>{
+      img.style.display='block'; const l=d.querySelector('.imgload'); l && l.remove();
+      keepLocal(img, m);      // a copy on this phone: tapping, press-and-hold Save and the save button never re-download
+    };
     // Pictures try UNISON Cloud first; if that's busy they load straight from this device's connection,
     // then wait out the free image service's 15-second limit once before giving up.
     let tries = 0;
@@ -1362,12 +1366,12 @@ function buildMsg(m, idx){
       }
       if(l) l.textContent = 'image failed to load — check connection or try redraw';
     };
-    img.addEventListener('click', ()=>{ $('#lbimg').src = m.url; $('#lightbox').classList.add('on'); });
+    img.addEventListener('click', ()=>{ $('#lbimg').src = LOCAL_IMG.get(m) || img.currentSrc || img.src || m.url; $('#lightbox').classList.add('on'); });
     if(m.url && /^data:video\//.test(m.url)){   // a video: show it as a player instead of a picture
       const v = document.createElement('video'); v.src = m.url; v.controls = true; v.loop = true; v.muted = true; v.playsInline = true;
       v.className = 'genimg'; v.style.display = 'block'; img.replaceWith(v); const l = d.querySelector('.imgload'); l && l.remove();
     }
-    d.querySelector('.dl').addEventListener('click', ()=> downloadURL(m.url.startsWith('data:') ? m.url : (d.querySelector('.genimg').currentSrc || d.querySelector('.genimg').src || m.url), 'unison-' + (m.video ? 'video-' : 'image-') + m.t, d.querySelector('.genimg')));
+    d.querySelector('.dl').addEventListener('click', ()=> downloadURL(m.url.startsWith('data:') ? m.url : (LOCAL_IMG.get(m) || d.querySelector('.genimg').currentSrc || d.querySelector('.genimg').src || m.url), 'unison-' + (m.video ? 'video-' : 'image-') + m.t, d.querySelector('.genimg')));
     d.querySelector('.red').addEventListener('click', ()=>{
       if(MEDIA[m.model]){ genImage(m.prompt, m.model); return; }
       m.url = m.url.replace(/&seed=\d+/, '&seed=' + Math.floor(Math.random()*1e9));
@@ -1543,6 +1547,17 @@ async function genImage(prompt, forceModel){
   renderChat();
 }
 
+// Pictures from the internet are copied into this browser once they show (a real PNG), so opening them big,
+// press-and-hold "Save to Photos" and the save button all use that copy instead of asking the service again.
+const LOCAL_IMG = new WeakMap();
+function keepLocal(img, m){
+  if(LOCAL_IMG.has(m) || !/^https?:/.test(img.currentSrc || img.src) || !img.naturalWidth) return;
+  try{
+    const cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+    cv.getContext('2d').drawImage(img, 0, 0);
+    cv.toBlob(b=>{ if(!b || b.size < 500) return; const u = URL.createObjectURL(b); LOCAL_IMG.set(m, u); img.src = u; }, 'image/png');
+  }catch(e){ /* a picture loaded without CORS can't be copied: it stays as it is */ }
+}
 // Saves the picture or video you're looking at. It never asks the picture service for a new copy (that used to
 // hit the free 15-second limit and save the error message as "….png.json"), and it checks the file is really media.
 const MEDIA_EXT = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp', 'video/mp4':'mp4' };

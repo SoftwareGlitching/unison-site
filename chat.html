@@ -122,6 +122,15 @@ svg.lucide{width:15px;height:15px;flex:none}
 .mfoot{display:flex;align-items:center;gap:6px;margin-top:8px;opacity:0;transition:opacity .2s}
 .msg:hover .mfoot,.msg .mfoot.show{opacity:1}
 .wake{font-family:var(--mono);font-size:12px;color:var(--faint)}
+.filebar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 -1px;padding:6px 8px 6px 12px;border:1px solid var(--line);border-bottom:0;border-radius:9px 9px 0 0;background:var(--bg2)}
+.filebar + pre{border-top-left-radius:0!important;border-top-right-radius:0!important}
+.filebar .fn{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;color:var(--amber);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.filebar .fn svg{width:14px;height:14px;flex:none}
+.filebar .fb{display:flex;gap:4px;flex-wrap:wrap}
+#filepv{position:fixed;inset:0;z-index:70;background:var(--bg);display:none;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#filepv.on{display:flex}
+#filepv .fpv-bar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12.5px;color:var(--amber)}
+#filepv iframe{flex:1;width:100%;border:0;background:#fff}
 .hostlist{display:flex;flex-direction:column;gap:4px;margin-top:8px}.hostlist:empty{display:none}
 .hostrow{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:12px;color:var(--amber);border:1px solid var(--line2);border-radius:6px;padding:4px 4px 4px 10px}
 .mbtn{display:flex;align-items:center;gap:5px;background:none;border:none;color:var(--faint);font-family:var(--mono);font-size:10.5px;padding:4px 7px;border-radius:5px;transition:color .12s}
@@ -820,7 +829,7 @@ function modelTag(n){
   n = String(n);
   if(/^(race|horde):abl$/.test(n) || /abliterat|heretic|hauhau|orcacyber/i.test(n)) return 'ABLITERATED';
   if(VISION_RX.test(n)) return 'VISION';
-  if(/dolphin|venice|uncens|cydonia|drummer|mytho|noromaid|pygmalion|metharme|airoboros|toppy|unslop|stheno|lumimaid|magnum|erebus/i.test(n)) return 'UNCENSORED';
+  if(/dolphin|venice|uncens|cydonia|drummer|mytho|noromaid|pygmalion|metharme|airoboros|toppy|unslop|stheno|lumimaid|magnum|erebus|whiterabbit/i.test(n)) return 'UNCENSORED';
   if(/hermes/i.test(n)) return 'LOW REFUSAL';
   return 'STANDARD';
 }
@@ -874,11 +883,12 @@ const isMainLocal = n => /dolphin-mistral/i.test(n);
 const OWNER_EXTRAS = [
   // Trusted only: open weights recorded in models/TRUSTED.md. (Closed / unverified hosts are off by policy.)
   ['race:abl', '⚡ Fastest Uncensored — Auto-Race (trusted open-weight brains)'],
-  ['orca:orca/orcacyber-flash-1.0', 'DeepSeek V4.1 Flash Abliterated · 748B · text + vision · OrcaRouter (paid)'],
-  ['orca:orca/orcacyber-qwen3.8-flash-next', 'Qwen3.8 Flash Next Abliterated · 177B MoE · text + vision · OrcaRouter (paid)'],
-  ['self:flint-v1.1-abliterated', 'Flint v1.1 Abliterated · 40B MoE · free · automatic GPU (wakes in ~8 min)'],
-  ['self:qwen4-35b-a3b-abliterated', 'Qwen4 35B-A3B Abliterated · free · automatic GPU (wakes in ~8 min)'],
-  ['self:ripple-65b-abliterated', 'Ripple 65B Abliterated · dense, strongest, slowest · free · automatic GPU (wakes in ~10 min)'],
+  ['orca:orca/orcacyber-flash-1.0', '★ best coding · 🛡 pentest · DeepSeek V4.1 Flash Abliterated · 748B · text + vision · OrcaRouter (paid)'],
+  ['orca:orca/orcacyber-qwen3.8-flash-next', '★ coding · 🛡 pentest · Qwen3.8 Flash Next Abliterated · 177B MoE · text + vision · OrcaRouter (paid)'],
+  ['self:qwen4-35b-a3b-abliterated', '★ coding (free) · Qwen4 35B-A3B Abliterated · automatic GPU (wakes in ~8 min)'],
+  ['self:ripple-65b-abliterated', '★ coding (free, slow) · Ripple 65B Abliterated · dense · automatic GPU (wakes in ~10 min)'],
+  ['self:flint-v1.1-abliterated', 'Flint v1.1 Abliterated · 40B MoE · fastest · free · automatic GPU (wakes in ~8 min)'],
+  ['self:whiterabbitneo-2.5-7b', '🛡 pentest (free) · WhiteRabbitNeo 2.5 7B · offensive + defensive security · automatic GPU (wakes in ~10 min)'],
   ['feather:dphn/Dolphin-Mistral-24B-Venice-Edition', 'Featherless'],
   ['feather:cognitivecomputations/Dolphin3.0-Mistral-24B', 'Featherless'],
   ['feather:cognitivecomputations/Dolphin3.0-R1-Mistral-24B', 'Featherless'],
@@ -937,7 +947,7 @@ function renderHosts(){
   }));
 }
 /* ---- automatic GPU models (UNISON Cloud wakes them): status, wake button, model-list markers ---- */
-const GPU_NAMES = { 'unison-real':'UNISON Real (images)', 'flint-v1.1-abliterated':'Flint v1.1', 'qwen4-35b-a3b-abliterated':'Qwen4 35B-A3B', 'ripple-65b-abliterated':'Ripple 65B' };
+const GPU_NAMES = { 'unison-real':'UNISON Real (images)', 'flint-v1.1-abliterated':'Flint v1.1', 'qwen4-35b-a3b-abliterated':'Qwen4 35B-A3B', 'ripple-65b-abliterated':'Ripple 65B', 'whiterabbitneo-2.5-7b':'WhiteRabbitNeo 2.5 (pentest)' };
 let GPU = {}, GPU_SETUP = '';
 async function refreshGpu(wake){
   if(!OWNER || !SITE_CFG.cloud || !(LICENSE && LICENSE.key)) return;
@@ -1015,6 +1025,55 @@ function md(src){
     return DOMPurify.sanitize(marked.parse(src, {breaks:true}));
   }
   return '<p>' + esc(src).replace(/\n/g,'<br>') + '</p>';
+}
+
+/* ---- finished files: every code block in a reply can be saved as a real file (.html, .py, .lua…) ---- */
+const FILE_EXT = { html:'html', htm:'html', xml:'xml', svg:'svg', css:'css', scss:'scss', js:'js', javascript:'js', mjs:'js', jsx:'jsx', ts:'ts', typescript:'ts', tsx:'tsx',
+  json:'json', py:'py', python:'py', lua:'lua', luau:'lua', sh:'sh', bash:'sh', shell:'sh', zsh:'sh', ps1:'ps1', powershell:'ps1', bat:'bat', cmd:'bat', batch:'bat',
+  c:'c', h:'h', cpp:'cpp', 'c++':'cpp', cs:'cs', csharp:'cs', java:'java', kotlin:'kt', kt:'kt', go:'go', rust:'rs', rs:'rs', php:'php', rb:'rb', ruby:'rb',
+  swift:'swift', dart:'dart', sql:'sql', md:'md', markdown:'md', yaml:'yml', yml:'yml', toml:'toml', ini:'ini', txt:'txt', text:'txt', plaintext:'txt',
+  csv:'csv', gdscript:'gd', vue:'vue', svelte:'svelte', r:'r', pl:'pl', perl:'pl', vb:'vb', vbs:'vbs', asm:'asm', dockerfile:'Dockerfile', makefile:'Makefile' };
+const FILE_MIME = { html:'text/html', svg:'image/svg+xml', css:'text/css', js:'text/javascript', json:'application/json', csv:'text/csv', md:'text/markdown' };
+function addFileButtons(root){
+  root.querySelectorAll('pre > code').forEach((code, i)=>{
+    const pre = code.parentElement; if(pre.dataset.files) return; pre.dataset.files = '1';
+    const lang = ((code.className.match(/language-([\w+#.-]+)/) || [])[1] || '').toLowerCase();
+    const text = code.textContent;
+    if(text.trim().split('\n').length < 2 && text.length < 80) return;               // a one-liner, not a file
+    const first = text.split('\n', 1)[0];
+    let name = (first.match(/^\s*(?:<!--|\/\/|#|\/\*|--|;|')\s*(?:file(?:name)?\s*:\s*)?([\w.\-\/]+\.[A-Za-z0-9]{1,8})\s*(?:-->|\*\/)?\s*$/) || [])[1] || '';
+    let ext = name ? name.split('.').pop() : FILE_EXT[lang] || (/^\s*(<!doctype html|<html)/i.test(text) ? 'html' : 'txt');
+    if(!name) name = /^(Dockerfile|Makefile)$/.test(ext) ? ext : 'unison-' + (i + 1) + '.' + ext;
+    name = name.split('/').pop().replace(/[^\w.\-]/g, '_').slice(0, 80);
+    ext = name.includes('.') ? name.split('.').pop().toLowerCase() : name;
+    const bar = document.createElement('div'); bar.className = 'filebar';
+    bar.innerHTML = `<span class="fn"><i data-lucide="file-code-2"></i>${esc(name)}</span><span class="fb">`
+      + (ext === 'html' || ext === 'svg' ? '<button class="mbtn pv"><i data-lucide="eye"></i>preview</button>' : '')
+      + `<button class="mbtn sv"><i data-lucide="download"></i>save .${esc(ext)}</button><button class="mbtn cc"><i data-lucide="copy"></i>copy</button></span>`;
+    pre.before(bar);
+    bar.querySelector('.sv').onclick = ()=> saveText(text, name, FILE_MIME[ext] || 'text/plain');
+    bar.querySelector('.cc').onclick = ()=> copyText(text, ()=> toast('Copied ' + name));
+    const pv = bar.querySelector('.pv'); if(pv) pv.onclick = ()=> previewFile(text, name);
+  });
+  icons();
+}
+function saveText(text, name, type){
+  const u = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }));
+  const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=> URL.revokeObjectURL(u), 5000); toast('Saved ' + name);
+}
+// Preview runs in a sandbox with no access to this site (your key and chats stay out of reach).
+function previewFile(text, name){
+  let ov = $('#filepv');
+  if(!ov){
+    ov = document.createElement('div'); ov.id = 'filepv';
+    ov.innerHTML = '<div class="fpv-bar"><span class="fpv-n"></span><button class="mbtn fpv-x"><i data-lucide="x"></i>close</button></div><iframe sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer"></iframe>';
+    document.body.appendChild(ov);
+    ov.querySelector('.fpv-x').onclick = ()=>{ ov.classList.remove('on'); ov.querySelector('iframe').srcdoc = ''; };
+  }
+  ov.querySelector('.fpv-n').textContent = name;
+  ov.querySelector('iframe').srcdoc = text;
+  ov.classList.add('on'); icons();
 }
 
 /* ================= conversations ================= */
@@ -1152,6 +1211,7 @@ function buildMsg(m, idx){
     </div>`;
   const mc = d.querySelector('.mc');
   mc.innerHTML = md(m.content || '');
+  if(m.role === 'assistant' && !m.err) addFileButtons(mc);
   // attached photo thumbnails in user messages
   (m.images||[]).forEach(u=>{
     const im = document.createElement('img');
@@ -1460,8 +1520,9 @@ async function stream(c, depth){
      OpenAI-style content parts with data URLs) */
   // Keep the model on the newest message: only recent turns are sent, failed replies are left out,
   // pictures become a one-line note, and only the newest photos are sent again.
+  const FILES = 'When the user asks for a file, page, script or program, give the complete finished file in one fenced code block with its language (for example ```html), and put the file name as a comment on its first line (for example <!-- index.html --> or # main.py). Never leave parts out or write "rest of the code here". The chat turns each block into a file the user can save.';
   const FOCUS = 'Always answer the newest user message. Earlier messages are background only: if the user changes the subject, corrects you or gives a new instruction, follow the newest one and drop the old task.';
-  const sysText = [settings.sys, FOCUS, lastU && lastU.web ? lastU.web.ctx : ''].filter(Boolean).join('\n\n');
+  const sysText = [settings.sys, FOCUS, FILES, lastU && lastU.web ? lastU.web.ctx : ''].filter(Boolean).join('\n\n');
   const usable = c.messages.filter(m=> (m.role==='user'||m.role==='assistant') && !m.err && !m.pending)
     .map(m=> m.kind === 'image' ? { role:'assistant', content:'[made a picture: ' + String(m.prompt || '').slice(0, 200) + ']' } : m)
     .filter(m=> typeof m.content === 'string' && (m.content.trim() || (m.images && m.images.length)));

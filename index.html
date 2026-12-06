@@ -20,6 +20,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23020503'/%3E%3Ccircle cx='12' cy='16' r='7' fill='none' stroke='%2300ff66' stroke-width='2.4'/%3E%3Ccircle cx='20' cy='16' r='7' fill='none' stroke='%2339ffd0' stroke-width='2.4'/%3E%3C/svg%3E" />
 <link rel="apple-touch-icon" href="apple-touch-icon.png" />
 <link rel="manifest" href="manifest.webmanifest" />
+<script src="install.js" defer></script>
 <meta name="theme-color" content="#020503" />
 <meta name="apple-mobile-web-app-title" content="UNISON" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -559,6 +560,7 @@
     <div class="btns">
       <a class="cta" id="download" href="#license"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg> Download for Windows</a>
       <a class="cta ghost" href="chat.html">Chat in your browser →</a>
+      <a class="cta ghost" href="#" data-install style="display:none">Add to Home Screen</a>
     </div>
     <span class="sub-cta">One license key unlocks both the browser chat (works on phones) and the Windows app · <a id="buy-link" href="#license">get a license</a></span>
     <ul class="trust"><li>Runs offline</li><li>Your chats stay on your PC</li><li>Phone access via private link</li><li>Locked to your license</li></ul>
@@ -607,13 +609,13 @@
       <div class="way reveal">
         <span class="tag">License key · no install</span>
         <h3>In your browser</h3>
-        <p>A compact AI that runs inside your browser tab.</p>
+        <p>UNISON in any browser, powered by UNISON Cloud.</p>
         <ul>
           <li>Opens instantly on phone, tablet or computer</li>
-          <li>Nothing is sent to a server</li>
-          <li>Pick a brain and a personality, then chat</li>
-          <li>Can reach your PC's bigger model through your private link</li>
-          <li>Needs WebGPU (Chrome, Edge, recent Safari)</li>
+          <li>Nothing runs on your device: no battery or GPU drain</li>
+          <li>Chat, read photos and make pictures</li>
+          <li>Add it to your home screen like an app</li>
+          <li>Your chats stay in your own browser</li>
         </ul>
         <a class="cta ghost" href="chat.html">Open browser chat →</a>
       </div>
@@ -722,7 +724,7 @@
       <details><summary>Is it really private?</summary><p>Yes. The model runs on your own PC and your conversations are stored there. The website only serves the download and the browser chat page; the browser chat runs its model inside your tab.</p></details>
       <details><summary>Do I need a powerful computer?</summary><p>No. Setup picks a model that fits your hardware. A graphics card with 6 GB+ of VRAM gives the best results, but it also runs on CPU, just slower.</p></details>
       <details><summary>What does my license key do?</summary><p>It unlocks the Windows app and the browser chat. Time-limited keys stop working when they expire, and a key can be locked to a single PC.</p></details>
-      <details><summary>Can I use it on my phone?</summary><p>Yes. The browser chat works on phones with WebGPU, and with Remote turned on at home you can use your PC's bigger model from anywhere through a private link.</p></details>
+      <details><summary>Can I use it on my phone?</summary><p>Yes. The browser chat works on any phone. The AI runs on UNISON Cloud, not on your phone, so it doesn't drain your battery. Add it to your home screen to use it like an app.</p></details>
       <details><summary>Does it need the internet?</summary><p>Only once, to download the app and a model. After that it works offline.</p></details>
       <details><summary>How do I get a key?</summary><p>Pick a plan above. After you pay, the key arrives by email.</p></details>
     </div>

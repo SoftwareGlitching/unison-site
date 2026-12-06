@@ -485,6 +485,7 @@ html,body{max-width:100%;overflow-x:hidden}
 </head>
 <body>
 <script src="intro.js"></script>
+<script src="install.js" defer></script>
 <div id="app">
 
   <aside id="sidebar">
@@ -570,7 +571,7 @@ html,body{max-width:100%;overflow-x:hidden}
     <div class="fld owneronly">
       <label for="set-host">Your GPU (owner &amp; dev)</label>
       <div id="gpulist" class="hostlist"></div>
-      <div class="fh" id="gpunote">Automatic: these wake up on their own when you use them, and switch off after 30 idle minutes. Tap <b>wake</b> to get one ready early.</div>
+      <div class="fh" id="gpunote">Automatic: these wake up on their own when you use them and switch off after 30 idle minutes. Tap <b>wake</b> to get one ready early, or <b>stop</b> to switch one off now and save GPU hours. They run on Kaggle's GPUs, never on your phone.</div>
       <div style="display:flex;gap:8px;margin-top:10px"><input type="text" id="set-host" placeholder="paste the connect code from Kaggle" spellcheck="false" autocapitalize="off" autocomplete="off"><button class="btn" id="addhost" style="flex:none;padding:10px 14px">Connect</button></div>
       <div id="hostlist" class="hostlist"></div>
       <div class="fh">By hand (optional): run <b>UNISON-GPU-Host</b> on Kaggle (owner-tools/hosting) and paste the code it prints. This browser talks straight to that session, so UNISON Cloud isn't needed. Codes stop working when the session ends, and they're saved on this device only.</div>
@@ -718,6 +719,7 @@ sudo systemctl daemon-reload &amp;&amp; sudo systemctl restart ollama</pre></div
       <button class="tile" data-go="settings"><i data-lucide="settings-2"></i><b>Settings</b><span>Creativity, connection, chats</span></button>
       <button class="tile owneronly" data-go="brains"><i data-lucide="cpu"></i><b>Brains</b><span>Owner: swap between every model</span></button>
       <a class="tile owneronly" href="studio.html"><i data-lucide="key-round"></i><b>Make keys</b><span>Owner: Key Studio for license keys</span></a>
+      <button class="tile" data-install><i data-lucide="smartphone"></i><b>Add to Home Screen</b><span>Use UNISON like an app on your phone</span></button>
       <a class="tile owneronly" href="webstudio.html"><i data-lucide="pen-line"></i><b>Web Studio</b><span>Owner: build, clone and AI-edit web pages</span></a>
       <a class="tile" href="index.html"><i data-lucide="globe"></i><b>Website</b><span>Plans, downloads, the app</span></a>
     </div>
@@ -954,7 +956,7 @@ let GPU = {}, GPU_SETUP = '';
 async function refreshGpu(wake){
   if(!OWNER || !SITE_CFG.cloud || !(LICENSE && LICENSE.key)) return;
   try{
-    const r = await fetch(SITE_CFG.cloud.replace(/\/+$/,'') + '/gpu', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + LICENSE.key }, body: JSON.stringify(wake ? { wake } : {}) });
+    const r = await fetch(SITE_CFG.cloud.replace(/\/+$/,'') + '/gpu', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + LICENSE.key }, body: JSON.stringify(wake ? (String(wake).startsWith('stop:') ? { stop: String(wake).slice(5) } : { wake }) : {}) });
     if(!r.ok) return;
     const j = await r.json(); GPU = j.gpus || {}; GPU_SETUP = j.setup || (j.ready === false ? 'Add the GH_DISPATCH_TOKEN secret to UNISON Cloud to switch these on (setup guide, Part 3).' : '');
   }catch(e){ return; }
@@ -963,11 +965,15 @@ async function refreshGpu(wake){
 function renderGpu(){
   const el = $('#gpulist'); if(!el) return;
   if(!SITE_CFG.cloud){ el.innerHTML = ''; return; }
-  const ST = { awake:'● awake', starting:'◐ waking up', failed:'✕ couldn\'t start', asleep:'○ asleep' };
+  const ST = { awake:'● awake', starting:'◐ waking up', stopping:'◌ switching off', failed:'✕ couldn\'t start', asleep:'○ asleep' };
   el.innerHTML = (GPU_SETUP ? `<div class="fh">${esc(GPU_SETUP)}</div>` : '') + Object.keys(GPU_NAMES).map(id=>{
     const g = GPU[id] || { state:'asleep' };
-    return `<div class="hostrow"><span>${esc(GPU_NAMES[id])} · ${esc(ST[g.state] || g.state)}${g.reason ? '<br><small>' + esc(g.reason) + '</small>' : ''}</span>${(g.state === 'asleep' || g.state === 'failed') && !GPU_SETUP ? `<button class="mbtn" data-wake="${esc(id)}">wake</button>` : ''}</div>`;
+    return `<div class="hostrow"><span>${esc(GPU_NAMES[id])} · ${esc(ST[g.state] || g.state)}${g.reason ? '<br><small>' + esc(g.reason) + '</small>' : ''}</span>${(g.state === 'asleep' || g.state === 'failed') && !GPU_SETUP ? `<button class="mbtn" data-wake="${esc(id)}">wake</button>` : g.state === 'awake' ? `<button class="mbtn" data-stop="${esc(id)}">stop</button>` : ''}</div>`;
   }).join('');
+  el.querySelectorAll('[data-stop]').forEach(b=> b.addEventListener('click', async ()=>{
+    b.disabled = true; await refreshGpu('stop:' + b.dataset.stop);
+    toast(GPU_NAMES[b.dataset.stop] + ' switches off within a minute - saves your GPU hours');
+  }));
   el.querySelectorAll('[data-wake]').forEach(b=> b.addEventListener('click', async ()=>{
     b.disabled = true; await refreshGpu(b.dataset.wake);
     toast('Waking ' + GPU_NAMES[b.dataset.wake] + ' - ready in a few minutes');

@@ -145,6 +145,7 @@
       <input type="text" id="crawlMax" value="40" title="Most pages to crawl" style="width:52px" inputmode="numeric">
       <button class="btn primary" id="zipBtn" title="The whole captured site as one .zip that works offline">Site .zip</button>
       <button class="btn" id="forgetBtn" title="Delete this site's capture from this device">Forget</button>
+      <button class="btn" id="pubBtn" title="Publish this capture to your own GitHub Pages (for sites you own or have rebranded)">Publish live</button>
       <button class="btn" id="importBtn" title="Add a page you saved yourself in Safari (Web Archive), or an .html / .mhtml file">Import</button>
       <input type="file" id="importInp" multiple hidden accept=".webarchive,.html,.htm,.mht,.mhtml,.css,.js,.json,.svg,.png,.jpg,.jpeg,.gif,.webp,.woff,.woff2,.ttf,application/x-webarchive,text/html">
     </div>
@@ -625,6 +626,7 @@ $("helpBtn").onclick = () => {
     <li><b>Report</b>: shows what was captured, what failed and why, and pages you haven't opened yet. <b>Retry failed</b> tries the misses again.</li>
     <li><b>Log</b>: every step, plus errors from inside the page. <b>Copy</b> it to share, <b>AI: fix what's broken</b> asks UNISON to repair the page.</li>
     <li><b>Import</b>: for a page the capture can't reach (it needs your login, or the site refuses UNISON Cloud), open it yourself in Safari → Share → Options → <b>Web Archive</b> → Save to Files, then tap Import and pick that file. It joins this site's capture with its styles and pictures.</li>
+    <li><b>Publish live</b>: puts the capture on your own GitHub Pages at your-name.github.io/your-repo (one-time setup in Cloudflare). For your own sites, or clones you've rebranded — not a live copy of someone else's site.</li>
     <li><b>Site .zip</b>: downloads everything, links rewritten to the local copies. On a computer run START-windows.bat or START-mac.command, or upload the folder to any host.</li></ol>
     <h3>WORKS WELL</h3><p>Normal websites: business sites, blogs, portfolios, docs, landing pages, WordPress, most shops' public pages.</p>
     <h3>PARTLY</h3><p>App-style sites (React, Next.js, Vue, Angular): pages you open are captured, but screens that load data by script only work offline for data you triggered while browsing. Tap around every screen you want.</p>
@@ -754,6 +756,61 @@ async function importFiles(list) {
 $("importBtn").onclick = () => $("importInp").click();
 $("importInp").onchange = async (e) => { const list = [...e.target.files]; e.target.value = ""; if (list.length) await importFiles(list); };
 
+// ---------- Publish: deploy this capture to the user's OWN GitHub Pages, through UNISON Cloud (token stays a secret).
+// For sites you own or have rebuilt under your own name. UNISON Cloud is locked to your own GitHub account.
+function bytesToB64(bytes) { let bin = ""; const chunk = 0x8000; for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk)); return btoa(bin); }
+async function ghStep(body) {
+  const r = await fetch(CLOUD.replace(/\/+$/, "") + "/gh", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + LIC }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ("publish step failed (" + r.status + ")")); return j;
+}
+$("pubBtn").onclick = () => {
+  openPanel("Publish");
+  if (!SITE) { $("pBody").innerHTML = "<p>Clone or import a site first.</p>"; return; }
+  if (!CLOUD || !LIC) { $("pBody").innerHTML = "<p>Publishing needs UNISON Cloud connected with your owner key.</p>"; return; }
+  if (!CLOUD_FEATURES.includes("publish")) {
+    $("pBody").innerHTML = "<h3>One-time setup</h3><p>Publishing puts your captured site on <b>your own</b> GitHub Pages. In Cloudflare, add to UNISON Cloud:</p><ul><li>a secret <code>GH_PAGES_TOKEN</code> — a fine-grained GitHub token with <b>Contents: read &amp; write</b> and <b>Pages: read &amp; write</b> on your repos</li><li>a variable <code>GH_PAGES_OWNER</code> — your GitHub username (" + "e.g. SoftwareGlitching)</li></ul><p>Then re-paste worker.js and reload. Full steps are in the setup guide under <b>Publishing</b>. UNISON Cloud will only ever write to repositories on that one account.</p>";
+    return;
+  }
+  const def = store.get("pub:" + SITE.origin, (SITE.host || "site").replace(/[^\w.-]/g, "-").replace(/^-+|-+$/g, "").toLowerCase());
+  $("pBody").dataset.ai = "1";
+  $("pBody").innerHTML = "<p>Publish this capture to your own GitHub Pages. This is for a site <b>you own</b>, or one you've rebuilt under your own name — not a live copy of someone else's site.</p>"
+    + "<div class='fld'><label>Repository on your account</label><input type='text' id='pubRepo' spellcheck='false' autocapitalize='off' autocomplete='off' value='" + esc2(def) + "'></div>"
+    + "<button class='btn primary' id='pubGo'>Publish now</button><p class='le' style='margin-top:8px'>It becomes public at your-name.github.io/your-repo. Re-publish any time to update it.</p>";
+  $("pubGo").onclick = () => { const n = $("pubRepo").value.trim().replace(/[^\w.-]/g, "-"); if (!n) return status("name the repository first", true); publishSite(n); };
+};
+async function publishSite(repo) {
+  if (!SITE || !SITE.files.size) return status("clone a site first", true);
+  openPanel("Publish"); aiStop = false;
+  const say = (h) => { $("pBody").dataset.ai = "1"; $("pBody").innerHTML = h; };
+  say("<p>Checking your GitHub account…</p>");
+  try {
+    const who = await ghStep({ op: "whoami" });
+    if (!who.matches) return say("<p class='le error'>GH_PAGES_OWNER (<b>" + esc2(who.owner) + "</b>) doesn't match the token's account (<b>" + esc2(who.login || "?") + "</b>). Fix GH_PAGES_OWNER in Cloudflare.</p>");
+    const files = await buildSiteFiles();
+    say("<p>Creating or opening <b>" + esc2(who.owner + "/" + repo) + "</b>…</p>");
+    await ghStep({ op: "repo", repo });
+    let ref, tries = 0;
+    for (;;) { try { ref = await ghStep({ op: "getRef", repo, branch: "main" }); break; } catch (e) { if (++tries > 4) throw e; say("<p>Waiting for the new repo to be ready…</p>"); await new Promise((r) => setTimeout(r, 1800)); } }
+    const base = ref.data.object.sha, entries = []; let i = 0; const total = files.size;
+    for (const [path, bytes] of files) {
+      i++; if (aiStop) return say("<p>Stopped.</p>");
+      if (bytes.length > 10e6) { log("warn", "skipped (over 10 MB): " + path); continue; }
+      say("<p>Uploading " + i + " / " + total + "<br><code>" + esc2(path) + "</code></p>");
+      const blob = await ghStep({ op: "blob", repo, content: bytesToB64(bytes), encoding: "base64" });
+      entries.push({ path, mode: "100644", type: "blob", sha: blob.data.sha });
+    }
+    say("<p>Committing " + entries.length + " files…</p>");
+    const tree = await ghStep({ op: "tree", repo, tree: entries });
+    const commit = await ghStep({ op: "commit", repo, tree: tree.data.sha, parents: [base], message: "Publish " + SITE.host + " with UNISON Web Studio" });
+    await ghStep({ op: "updateRef", repo, branch: "main", sha: commit.data.sha });
+    say("<p>Turning on GitHub Pages…</p>");
+    const pg = await ghStep({ op: "pages", repo, branch: "main" });
+    store.set("pub:" + SITE.origin, repo);
+    say("<p class='le ok'>Published " + entries.length + " files.</p><p>Your site:<br><a href='" + esc2(pg.pages_url) + "' target='_blank' rel='noopener'>" + esc2(pg.pages_url) + "</a></p><p>GitHub Pages can take a minute to build the first time, so give it a moment if it 404s. Tap Publish live again any time to update it.</p>");
+    log("ok", "published to " + pg.pages_url);
+  } catch (e) { say("<p class='le error'>Publish failed: " + esc2(e.message) + "</p><p>Tap Publish live to try again.</p>"); log("error", "publish failed: " + e.message); }
+}
+
 // ---------- crawl: follow the site's links for you
 let crawling = false;
 $("crawlBtn").onclick = async () => {
@@ -852,11 +909,9 @@ with socketserver.ThreadingTCPServer(("127.0.0.1", port), H) as s:
     webbrowser.open(f"http://localhost:{port}/")
     s.serve_forever()
 `;
-async function zipSite() {
-  if (!SITE || !SITE.files.size) return status("clone a site first", true);
-  if (queue.length + active) status("still fetching " + (queue.length + active) + " files: zipping what's here now…");
-  const map = buildMap(), files = new Map(), seenPath = new Set();
-  const enc = new TextEncoder();
+// the complete set of site files (pages + assets, links rewritten relative), shared by Site .zip and Publish
+async function buildSiteFiles() {
+  const map = buildMap(), files = new Map(), seenPath = new Set(), enc = new TextEncoder();
   for (const r of new Set(SITE.files.values())) {
     if (seenPath.has(r.path)) continue; seenPath.add(r.path);
     let data;
@@ -870,11 +925,18 @@ async function zipSite() {
     } else data = new Uint8Array(await r.blob.arrayBuffer());
     files.set(r.path, data);
   }
-  if (!files.has("index.html")) {   // the dump always opens at the first page you cloned
+  if (!files.has("index.html")) {   // always opens at the first page you cloned
     const first = SITE.home && SITE.files.get(SITE.home) || [...SITE.files.values()].find((r) => r.page);
     if (first) files.set("index.html", enc.encode(`<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${first.path}"><title>${SITE.host}</title><a href="${first.path}">Open ${SITE.host}</a>`));
   }
   files.set("_unison/map.js", enc.encode("window.__UNISON_MAP=" + JSON.stringify(map).replace(/</g, "\\u003c") + ";"));
+  files.set(".nojekyll", enc.encode(""));   // so GitHub Pages serves the _unison/ folder
+  return files;
+}
+async function zipSite() {
+  if (!SITE || !SITE.files.size) return status("clone a site first", true);
+  if (queue.length + active) status("still fetching " + (queue.length + active) + " files: zipping what's here now…");
+  const files = await buildSiteFiles(), enc = new TextEncoder();
   files.set("serve.py", enc.encode(SERVE_PY));
   files.set("START-mac.command", enc.encode('#!/bin/bash\ncd "$(dirname "$0")" && python3 serve.py\n'));
   files.set("START-windows.bat", enc.encode('@echo off\r\ncd /d "%~dp0"\r\npython serve.py || py serve.py\r\npause\r\n'));

@@ -904,6 +904,7 @@ const UNCENSORED_RX = new RegExp(
   + '|hermes'      // owner testing: Nous Hermes (low refusal)
   + '|cydonia'     // owner testing: TheDrummer Cydonia 24B (uncensored Mistral Small 24B, same family as Venice)
   + '|drummer'
+  + '|euryale|lunaris|stheno'   // Sao10K low-refusal fine-tunes (open weights on Hugging Face)
   + '|llava'       // vision — LLaVA / BakLLaVA
   + '|moondream'   // vision — Moondream
   + '|minicpm-v'   // vision — MiniCPM-V
@@ -1008,7 +1009,7 @@ const OWNER_EXTRAS = [
 // What stays on the owner list: abliterated, uncensored / no-refusal, low-refusal - or a coding / pentest pick.
 // same makers UNISON Cloud trusts (worker.js TRUSTED_OR): nothing is listed that the server would refuse
 const TRUST_RX = /^(cognitivecomputations\/dolphin|venice\/uncensored|thedrummer\/|nousresearch\/hermes|gryphe\/mytho|neversleep\/(noromaid|llama-3(\.1)?-lumimaid)|sao10k\/|anthracite-org\/magnum)/i;
-const KEEP_RX = /abliterat|heretic|orcacyber|dolphin|venice|uncens|cydonia|drummer|hermes|whiterabbit|mytho|noromaid|stheno|lumimaid|magnum|erebus/i;
+const KEEP_RX = /abliterat|heretic|orcacyber|dolphin|venice|uncens|cydonia|drummer|hermes|whiterabbit|mytho|noromaid|stheno|euryale|lunaris|lumimaid|magnum|erebus/i;
 function pickMain(names){ return names.find(n=> /venice/i.test(n) && !isVision(n)) || names.find(isMainLocal) || pickUncensored(names); }   // Venice 24B first, then dolphin-mistral
 
 /* ---- Owner: your own GPU sessions (Kaggle), joined with the connect code UNISON-GPU-Host prints.

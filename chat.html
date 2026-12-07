@@ -475,8 +475,7 @@ html,body{max-width:100%;overflow-x:hidden}
 .menu{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
 @media(max-width:360px){.tiles{grid-template-columns:1fr}.tile.primary{grid-column:auto}}
 
-/* owner: live web search */
-#webbtn.on{color:var(--ink)!important;background:var(--amber)!important;box-shadow:0 0 14px rgba(0,255,102,.35)}
+/* (web search runs automatically when a message asks for it) */
 .srcs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
 .srcs a{font:11.5px var(--mono);color:var(--muted);border:1px solid var(--line2);border-radius:6px;padding:4px 8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none}
 .srcs a:hover{color:var(--amber);border-color:var(--amber)}
@@ -608,7 +607,6 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:300;
         <button id="photobtn" class="cbtn" title="Attach photos"><i data-lucide="paperclip"></i></button>
         <button id="imgbtn" class="cbtn" title="Generate an image (free, no key needed)"><i data-lucide="image-plus"></i></button>
         <button class="cbtn owneronly" data-proj title="Project folder: the AI reads and edits your files"><i data-lucide="folder-lock"></i></button>
-        <button id="webbtn" class="cbtn owneronly" title="Web search: look this up live before answering"><i data-lucide="globe"></i></button>
         <textarea id="prompt" rows="1" placeholder="&gt; message_"></textarea>
         <button id="send" aria-label="Send"><i data-lucide="arrow-up"></i></button>
         <button id="stopbtn" aria-label="Stop"><i data-lucide="square"></i></button>
@@ -925,6 +923,14 @@ function modelTag(n){
   if(/dolphin|venice|uncens|cydonia|drummer|mytho|noromaid|pygmalion|metharme|airoboros|toppy|unslop|stheno|lumimaid|magnum|erebus|whiterabbit/i.test(n)) return 'UNCENSORED';
   if(/hermes/i.test(n)) return 'LOW REFUSAL';
   return 'STANDARD';
+}
+// who sees your messages. private = your own GPU/PC, no third party. logged = a free endpoint that may log or
+// train on them. thirdparty = a paid service that receives them. Used for the picker marker and the one-time warning.
+function modelPrivacy(n){
+  n = String(n || '');
+  if(/^(self:|kag:|lan:)/.test(n) || (typeof SELF_NAMES !== 'undefined' && SELF_NAMES[n]) || (typeof GPU_NAMES !== 'undefined' && GPU_NAMES[n])) return 'private';
+  if(n === 'UNISON' || n === 'base' || /:free$/.test(n)) return 'logged';
+  return 'thirdparty';
 }
 
 /* Preference order when auto-picking a default model — Dolphin first,
@@ -1704,7 +1710,8 @@ async function send(){
   c.messages.push(um);
   ta.value = ''; pendingImages = []; renderAttline(); autoGrow(); persist();
   renderChat();
-  if(OWNER && (webOn || WANTS_WEB.test(text)) && text && SITE_CFG.cloud && LICENSE && LICENSE.key){
+  warnIfLogged();
+  if(text && WANTS_WEB.test(text) && SITE_CFG.cloud && LICENSE && LICENSE.key){   // any model searches when the message asks for it
     $('#foot-model').textContent = 'searching the web…';
     try{ um.web = await webLookup(text); persist(); }   // results go in as context, so it never needs to say it can't search
     catch(e){ toast('Web search failed: ' + e.message + ' — answering without it', false); }
@@ -1714,15 +1721,19 @@ async function send(){
   await stream(c);
 }
 
-/* ---- owner: live web search through the relay (Reddit, Wikipedia, Hacker News, DuckDuckGo - no proxies) ----
-   Runs when the globe is on, or by itself when a message plainly asks for a search. */
-const WANTS_WEB = /\b(search|google|look\s*up|find\s+(me\s+)?(info|out|articles|posts)|on\s+reddit|reddit|r\/[a-z0-9_]{2,}|latest|news|today'?s|right\s+now|current(ly)?|this\s+(week|month|year)|price\s+of|who\s+won|weather|browse|on\s+the\s+(web|internet))\b/i;
-let webOn = store.get('web_on', false);
-$('#webbtn').classList.toggle('on', webOn);
-$('#webbtn').addEventListener('click', ()=>{
-  webOn = !webOn; store.set('web_on', webOn); $('#webbtn').classList.toggle('on', webOn);
-  toast(webOn? 'Web search on — each message is looked up live first' : 'Web search off');
-});
+/* ---- live web search through the relay (Reddit, Wikipedia, Hacker News, DuckDuckGo - no proxies) ----
+   Runs by itself, for any model, when a message plainly asks for a search. */
+const WANTS_WEB = /\b(search|google|look\s*up|look\s+it\s+up|find\s+(me\s+)?(info|out|articles|posts|sources)|on\s+reddit|reddit|r\/[a-z0-9_]{2,}|latest|news|today'?s|right\s+now|current(ly)?|this\s+(week|month|year)|price\s+of|who\s+won|weather|browse|on\s+the\s+(web|internet))\b/i;
+// one-time, per-model caution before sending to a model that an outside party can read
+function warnIfLogged(){
+  const m = activeModel(), pv = modelPrivacy(m);
+  if(pv === 'private') return;
+  const ack = store.get('priv_ack', {}); if(ack[m]) return;
+  ack[m] = 1; store.set('priv_ack', ack);
+  toast(pv === 'logged'
+    ? '⚠ Heads up: this is a free model — the provider can log your messages and may train on them. For private chats, switch to your own GPU (Qwen4, Flint or Ripple).'
+    : '⚠ Heads up: this model runs on an outside service that receives your messages. For fully private chats, use your own GPU.', false);
+}
 async function webLookup(q){
   const r = await fetch(SITE_CFG.cloud.replace(/\/+$/,'') + '/search', { method:'POST',
     headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + LICENSE.key }, body: JSON.stringify({ q, read: 2 }) });
@@ -2180,7 +2191,8 @@ function syncModelUI(){
     if(m.price) bits.push(m.price);
     if(m.size) bits.push((m.size/1e9).toFixed(1)+' GB');
     if(isVision(m.name)) bits.push('👁 vision');
-    const label = '[' + modelTag(m.name) + '] ' + esc(m.name) + (bits.length? '  ·  ' + esc(bits.join('  ·  ')) : '');
+    const pv = modelPrivacy(m.name), pm = pv === 'private' ? '🔒 ' : pv === 'logged' ? '⚠ ' : '';
+    const label = pm + '[' + modelTag(m.name) + '] ' + esc(m.name) + (bits.length? '  ·  ' + esc(bits.join('  ·  ')) : '');
     sel.insertAdjacentHTML('beforeend', `<option value="${esc(m.name)}">${label}</option>`);
     sel2.insertAdjacentHTML('beforeend', `<option value="${esc(m.name)}">${label}</option>`);
   });

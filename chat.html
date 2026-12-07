@@ -1491,7 +1491,7 @@ async function genImage(prompt, forceModel){
     const M = MEDIA[im], nm = M.n.split(' · ')[0], what = M.video ? 'video' : 'picture';
     const h = selfHosts()[im];
     const auto = !!(SITE_CFG.cloud && LICENSE && LICENSE.key);
-    if(!h && !auto){ toast(nm + ' needs UNISON Cloud - using Flux', false); return genImage(prompt, 'flux'); }
+    if(!h && !auto){ toast(nm + ' needs its GPU running — start the Kaggle notebook with this image model and connect it in Settings → Your GPU (or turn on UNISON Cloud for automatic start)', false); return; }
     if(MINOR_RX.test(prompt) || MINOR_RX.test(prompt.replace(/[._]/g, ''))){ toast(nm + " won't make images involving minors", false); return; }
     let c2 = cur(); if(!c2) c2 = newConv(true);
     if(!c2.messages.length){ c2.title = (M.video ? '🎬 ' : '🖼 ') + prompt.trim().slice(0, 40); renderConvs(); }
@@ -1545,10 +1545,12 @@ async function genImage(prompt, forceModel){
     }catch(e){
       c2.messages = c2.messages.filter(x=> x !== msg); persist(); renderChat();
       if(/isn't set up|UNISON_KV|GH_DISPATCH|starts automatically once/i.test(e.message || '')){
-        // Fall back to Flux for THIS render only - never overwrite the owner's chosen image model,
-        // or one setup error silently traps them on Flux for every future picture.
-        toast(nm + ' needs the automatic GPU set up (GH_DISPATCH_TOKEN) or a connected Kaggle image session - using Flux just this once; your pick is kept', false);
-        return genImage(prompt, 'flux');
+        // Image models require their own GPU. Never silently substitute Flux and never overwrite the
+        // owner's chosen model: say what's needed so they can connect or start the session.
+        const other = Object.entries(selfHosts()).some(([k, x])=> (x.kind === 'img' || x.kind === 'vid') && k !== im);
+        toast(nm + ' needs its GPU running. Start the Kaggle notebook with this image model and connect it in Settings → Your GPU, or add GH_DISPATCH_TOKEN so Cloud starts it automatically.'
+              + (other ? ' (Another media session is connected — one Kaggle session runs one model at a time.)' : ''), false);
+        return;
       }
       toast(nm + ': ' + (e.name === 'AbortError'? 'took too long' : /failed to fetch|load failed|networkerror/i.test(e.message)? "couldn't reach it" : e.message), false);
     }

@@ -1010,7 +1010,7 @@ $("askBtn").onclick = async () => {
     { role: "user", content: "Current page:\n```html\n" + code.value + "\n```\n\nChange to make: " + ask },
   ];
   try {
-    const r = await relay("/chat", { messages, temperature: 0.3, max_tokens: 8000, ...($("brain").value ? { model: $("brain").value } : {}) });
+    const r = await relay("/chat", { messages, temperature: 0.3, max_tokens: 16000, ...($("brain").value ? { model: $("brain").value } : {}) });
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "", out = "";
     for (;;) {
       const { value, done } = await reader.read(); if (done) break;
@@ -1123,7 +1123,7 @@ async function aiFixOffline() {
       { role: "user", content: "Files captured and available offline:\n" + captured.slice(0, 200).join("\n") + "\n\nProblems seen on this page:\n" + (problems.join("\n") || a.notes.join("; ") || "app-style page whose content is built by scripts") + "\n\nThe page (" + r.path + "):\n```html\n" + r.text + "\n```" },
     ];
     try {
-      const out = await askModel(messages, 8000);
+      const out = await askModel(messages, 16000);
       const m = out.match(/```(?:html)?\s*\n([\s\S]*?)```/i); const html = (m ? m[1] : out).trim();
       if (/<html|<!doctype|<body|<div|<main/i.test(html) && html.length > 30) { r.text = html; r.edited = true; save(r); fixed++; lines.push("fixed: " + r.path); if (r.key === CUR) showPage(CUR); }
       else lines.push("skipped (no valid HTML returned): " + r.path);

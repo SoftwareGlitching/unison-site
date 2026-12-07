@@ -1818,11 +1818,11 @@ async function stream(c, depth){
   const textOnlyMsgs = ()=> msgs.map(m=> Array.isArray(m.content) ? { role:m.role, content: m.content.map(p=> p.type === 'text'? p.text : '[photo]').join(' ') } : m);
   const url  = kag? kag.u + '/v1/chat/completions' : lanM? lanM[0] + '/v1/chat/completions' : relay? SITE_CFG.cloud.replace(/\/+$/,'') + '/chat' : cloud? OR_BASE + '/chat/completions' : baseURL() + '/api/chat';
   const body = kag
-    ? { model:'unison', messages:textOnlyMsgs(), stream:true, temperature:Number(settings.temp), max_tokens:8000, chat_template_kwargs:{ enable_thinking:false } }
+    ? { model:'unison', messages:textOnlyMsgs(), stream:true, temperature:Number(settings.temp), max_tokens:32000, chat_template_kwargs:{ enable_thinking:false } }
     : lanM
     ? { model: lanM[1], messages:msgs, stream:true, temperature:Number(settings.temp) }
     : relay
-    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: OWNER ? 8000 : 4000, ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
+    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: OWNER ? 32000 : 8000, ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
     : cloud
     ? { model, messages:msgs, stream:true, temperature:Number(settings.temp), usage:{include:true} }
     : { model, messages:msgs, stream:true, options:{ temperature:Number(settings.temp) } };
@@ -2745,7 +2745,7 @@ function stripFence(t, path){
 const LANG = { js:'js', mjs:'js', cjs:'js', jsx:'jsx', ts:'ts', tsx:'tsx', py:'python', html:'html', htm:'html', css:'css', scss:'scss', json:'json', md:'md', sh:'bash', yml:'yaml', yaml:'yaml', toml:'toml', lua:'lua', luau:'lua', rb:'ruby', go:'go', rs:'rust', java:'java', kt:'kotlin', swift:'swift', php:'php', sql:'sql', xml:'xml', svg:'xml', txt:'text', env:'bash', c:'c', cpp:'cpp', cs:'csharp' };
 const commentFor = p=> /\.(html?|xml|svg|vue|svelte|md)$/i.test(p) ? '<!-- ' + p + ' -->' : /\.(py|sh|rb|ya?ml|toml|env|txt|gitignore|dockerfile|r|pl)$|(^|\/)(Dockerfile|Makefile|\.env.*)$/i.test(p) ? '# ' + p : /\.(css|scss|less)$/i.test(p) ? '/* ' + p + ' */' : /\.(lua|luau|sql)$/i.test(p) ? '-- ' + p : /\.json$/i.test(p) ? null : '// ' + p;
 async function buildProject(c, request){
-  const maxFiles = OWNER ? 40 : 14, maxTok = OWNER ? 8000 : 4000;
+  const maxFiles = OWNER ? 60 : 16, maxTok = OWNER ? 16000 : 8000;
   building = { stop:false, ctl: new AbortController() };
   setBusy(true);
   const msg = { role:'assistant', content:'', building:true, note:'planning the project…', t:Date.now(), model: activeModel() };
@@ -2758,7 +2758,7 @@ async function buildProject(c, request){
     for(let i = 0; i < 2 && !plan; i++){
       const r = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
         'Plan this project and reply with ONLY a JSON object, no other text:\n{"name":"short-folder-name","summary":"2-3 sentences","stack":"languages/frameworks","files":[{"path":"relative/path.ext","purpose":"what it contains"}],"run":"exact steps to run it"}\n' +
-        'Include EVERY file needed for it to run (entry points, components, styles, config such as package.json or requirements.txt, assets written as code like SVG) plus README.md. At most ' + maxFiles + ' files. Prefer fewer, fuller files.\n\nRequest: ' + request }], 3000, note);
+        'Include EVERY file needed for it to run (entry points, components, styles, config such as package.json or requirements.txt, assets written as code like SVG) plus README.md. At most ' + maxFiles + ' files. Prefer fewer, fuller files.\n\nRequest: ' + request }], 8000, note);
       plan = extractJSON(r.text);
       if(plan && Array.isArray(plan.files)) plan.files = plan.files.map(f=> ({ path: cleanPath(f.path || ''), purpose: String(f.purpose || '').slice(0, 300) })).filter(f=> f.path).slice(0, maxFiles);
       if(!plan || !plan.files || !plan.files.length) plan = null;
@@ -2780,7 +2780,7 @@ async function buildProject(c, request){
         (ctx.length ? '\nFiles already written (stay consistent with their names, exports, ids and classes):' + ctx.join('\n') + '\n' : '') +
         '\nNow write the COMPLETE contents of ' + f.path + ' (' + f.purpose + '). Reply with only one fenced code block containing the whole file.' }];
       let r = await callModel(ask, maxTok, note), text = r.text;
-      for(let k = 0; k < 4 && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
+      for(let k = 0; k < 12 && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
         note('continuing ' + f.path + '…');
         r = await callModel([...ask, { role:'assistant', content: text }, { role:'user', content:'You were cut off. Continue exactly where you stopped, with no repetition and no fence or commentary: just the rest of the file.' }], maxTok, note);
         text = text.replace(/\n```\s*$/, '') + r.text.replace(/^```[^\n]*\n/, '');

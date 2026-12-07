@@ -167,7 +167,7 @@
   <footer><span id="status">ready</span><span id="capinfo"></span><span id="cloudnote"></span>
     <button class="btn sm" id="logBtn" title="What happened, step by step">Log <b id="logN">0</b></button>
     <button class="btn sm" id="repBtn" title="What was captured, what's missing, and why">Report</button>
-    <button class="btn sm" id="helpBtn" title="What to tap, in order">Help</button></footer>
+    <button class="btn sm" id="aiBtn" title="AI reads the capture + logs and plans/repairs each page for offline">AI</button><button class="btn sm" id="helpBtn" title="What to tap, in order">Help</button></footer>
 </div>
 <div id="panel" aria-hidden="true"><div class="pbar"><b id="pTitle">Log</b><span class="sp"></span><span id="pTools"></span><button class="btn sm" id="pClose">Close</button></div><div id="pBody"></div></div>
 <!-- full-window browser, like Safari: every page you open here is captured too -->
@@ -572,8 +572,8 @@ function drawLog() {
 }
 function openPanel(title, tools) {
   $("pTitle").textContent = title;
-  $("pTools").innerHTML = ["Log", "Report", "Help"].filter((t) => t !== title).map((t) => `<button class="btn sm" data-ptab="${t}">${t}</button>`).join("") + (tools || "");
-  $("pTools").querySelectorAll("[data-ptab]").forEach((b) => b.onclick = () => $({ Log: "logBtn", Report: "repBtn", Help: "helpBtn" }[b.dataset.ptab]).click());
+  $("pTools").innerHTML = ["Log", "Report", "AI", "Help"].filter((t) => t !== title).map((t) => `<button class="btn sm" data-ptab="${t}">${t}</button>`).join("") + (tools || "");
+  $("pTools").querySelectorAll("[data-ptab]").forEach((b) => b.onclick = () => $({ Log: "logBtn", Report: "repBtn", AI: "aiBtn", Help: "helpBtn" }[b.dataset.ptab]).click());
   $("panel").classList.add("on"); $("panel").setAttribute("aria-hidden", "false");
 }
 $("pClose").onclick = () => { $("panel").classList.remove("on"); $("panel").setAttribute("aria-hidden", "true"); };
@@ -820,6 +820,97 @@ $("askBtn").onclick = async () => {
   finally { $("askBtn").disabled = false; }
 };
 $("ask").addEventListener("keydown", (e) => { if (e.key === "Enter") $("askBtn").click(); });
+
+// ---------- AI that reads the capture + logs, plans each page, and repairs the captured copies for OFFLINE use.
+// It only ever works on pages already fetched the normal way. It never tries to get past a block: a page the
+// site refused (403 / bot check / login) stays refused, and the AI is told to say so rather than work around it.
+let aiStop = false, aiBusy = false;
+async function askModel(messages, maxTokens, onText) {
+  const r = await relay("/chat", { messages, temperature: 0.2, max_tokens: maxTokens || 4000, ...($("brain").value ? { model: $("brain").value } : {}) });
+  const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "", out = "", think = "";
+  for (;;) {
+    const { value, done } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream: true }); let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith("data:")) continue; const d = line.slice(5).trim(); if (d === "[DONE]") continue;
+      try { const j = JSON.parse(d); if (j.error) throw new Error(j.error.message || "model error");
+        const c = j.choices && j.choices[0] && (j.choices[0].delta || j.choices[0].message);
+        if (c) { out += c.content || ""; think += c.reasoning_content || c.reasoning || ""; if (onText) onText(out); } }
+      catch (e) { if (!/JSON/.test(e.message)) throw e; }
+    }
+  }
+  return out.trim() || think.trim();
+}
+const NO_BYPASS = " Never add, suggest, or describe anything that gets past a site's security, bot protection, logins, paywalls, or a 403 block. If a page was blocked, say plainly that it cannot be archived.";
+function pageFacts(r) {
+  const a = analyze(r);
+  return `- ${r.path} (${r.url}): ${a.fw.join("/") || "plain HTML"}, ${a.scripts} scripts, ~${a.textLen} chars of text` +
+    `${a.appShell ? ", APP-SHELL (its content is built by scripts, so the snapshot may be empty)" : ""}` +
+    `${a.post ? ", " + a.post + " data-form(s)" : ""}${a.notes.length ? " — " + a.notes.join("; ") : ""}`;
+}
+function aiTools() {
+  $("pTools").innerHTML = '<button class="btn sm" data-ptab="Log">Log</button><button class="btn sm" data-ptab="Report">Report</button><button class="btn sm" data-ptab="Help">Help</button><button class="btn sm" id="aiGo">Analyze capture</button><button class="btn sm" id="aiFixGo">Auto-fix for offline</button>';
+  $("pTools").querySelectorAll("[data-ptab]").forEach((b) => b.onclick = () => $({ Log: "logBtn", Report: "repBtn", Help: "helpBtn" }[b.dataset.ptab]).click());
+  $("aiGo").onclick = aiAnalyze; $("aiFixGo").onclick = aiFixOffline;
+}
+$("aiBtn").onclick = () => {
+  if (!SITE) { openPanel("AI"); $("pBody").innerHTML = "<p>Clone a site first, then I'll analyze the capture and plan each page for offline use.</p>"; return; }
+  openPanel("AI"); aiTools();
+  if (!$("pBody").dataset.ai) $("pBody").innerHTML = "<p><b>Analyze capture</b>: I read every captured page and the logs, and tell you which pages are good for offline, which need you to click around first (and what to click), what's missing, and what can't be archived.</p><p><b>Auto-fix for offline</b>: I rewrite the captured pages so they work with no live server — cutting calls back to the site's servers, trackers and consent walls, and wiring navigation to the captured files. Save the Site .zip afterwards to keep the fixes.</p>";
+};
+async function aiAnalyze() {
+  if (!SITE || aiBusy) return;
+  aiBusy = true; openPanel("AI", '<button class="btn sm" id="aiStopB">Stop</button>'); $("aiStopB").onclick = () => aiStop = true; aiStop = false;
+  $("pBody").dataset.ai = "1"; $("pBody").innerHTML = "<p>Reading the capture and logs…</p>";
+  try {
+    const pages = [...new Set(SITE.files.values())].filter((r) => r.page);
+    const byType = {}; [...new Set(SITE.files.values())].filter((r) => !r.page).forEach((r) => { const k = /css/.test(r.type) ? "css" : /javascript/.test(r.type) ? "js" : /^image/.test(r.type) ? "images" : /font/.test(r.type) ? "fonts" : "other"; byType[k] = (byType[k] || 0) + 1; });
+    const failed = [...SITE.failed].slice(0, 40).map(([u, w]) => "- " + u + ": " + w).join("\n") || "none";
+    const errs = LOG.filter((e) => e.level === "error" || e.level === "warn").slice(-40).map((e) => "- [" + e.level + "] " + e.msg).join("\n") || "none";
+    const messages = [
+      { role: "system", content: "You are a web-archiving expert helping someone make a WORKING OFFLINE copy of a site they can already open. For each page decide how it should be captured: a static snapshot is enough / they must click around so scripts load its content (say what to click) / it needs particular data files. Then give a tight plan and call out what can't be archived and why. Plain text, short sections, no fluff." + NO_BYPASS },
+      { role: "user", content: `Site: ${SITE.host}\nCaptured ${pages.length} page(s); files: ${JSON.stringify(byType)}\n\nPages:\n${pages.slice(0, 50).map(pageFacts).join("\n")}\n\nFiles that failed to capture:\n${failed}\n\nErrors/warnings in the log:\n${errs}\n\nGive me: (1) pages fully captured and good offline, (2) pages that need me to click around first + exactly what to click, (3) what's missing and whether it matters offline, (4) what can't be archived and why. End with the single best next step.` },
+    ];
+    const out = await askModel(messages, 3500, (t) => { if (!aiStop) $("pBody").innerHTML = "<pre style='white-space:pre-wrap;margin:0'>" + esc2(t) + "</pre>"; });
+    $("pBody").innerHTML = "<pre style='white-space:pre-wrap;margin:0'>" + esc2(out) + "</pre><p style='margin-top:12px'><button class='btn' id='aiFixGo2'>Auto-fix these pages for offline</button></p>";
+    $("aiFixGo2").onclick = aiFixOffline; log("ok", "AI analyzed the capture");
+  } catch (e) { $("pBody").innerHTML = "<p class='le error'>Analysis failed: " + esc2(e.message) + "</p>"; }
+  finally { aiBusy = false; aiTools(); }
+}
+async function aiFixOffline() {
+  if (!SITE || aiBusy) return;
+  aiBusy = true; aiStop = false; openPanel("AI", '<button class="btn sm" id="aiStopB">Stop</button>'); $("aiStopB").onclick = () => aiStop = true;
+  const pages = [...new Set(SITE.files.values())].filter((r) => r.page);
+  const captured = [...new Set([...SITE.files.values()].map((r) => r.path))];
+  let done = 0, fixed = 0; const lines = [];
+  const show = () => { $("pBody").dataset.ai = "1"; $("pBody").innerHTML = "<p>Repairing pages for offline use… " + done + "/" + pages.length + (aiStop ? " (stopping)" : "") + "</p><ul>" + lines.map((l) => "<li>" + esc2(l) + "</li>").join("") + "</ul>"; };
+  show();
+  for (const r of pages) {
+    if (aiStop) { lines.push("stopped."); break; }
+    done++;
+    const a = analyze(r);
+    const problems = LOG.filter((e) => (e.level === "error" || e.level === "warn") && (e.msg.includes(r.url) || e.msg.includes(r.path))).slice(-15).map((e) => e.msg);
+    const needs = a.appShell || a.notes.length || problems.length;
+    if (!needs) { lines.push("ok, no changes needed: " + r.path); show(); continue; }
+    if (r.text.length > 54000) { lines.push("too big to auto-fix (edit by hand): " + r.path); show(); continue; }
+    show();
+    const messages = [
+      { role: "system", content: "You repair ONE captured HTML page so it works OFFLINE with no live server, keeping its look. Remove or neutralise anything that reaches the live site or third parties (fetch/XHR to servers, analytics, trackers, service-worker registration, live chat, consent/cookie walls that block the page). Make links and menus use only the captured files listed. If something genuinely needs a server, leave a clear static placeholder. Reply with ONLY the complete updated HTML in one ```html block, nothing else." + NO_BYPASS },
+      { role: "user", content: "Files captured and available offline:\n" + captured.slice(0, 200).join("\n") + "\n\nProblems seen on this page:\n" + (problems.join("\n") || a.notes.join("; ") || "app-style page whose content is built by scripts") + "\n\nThe page (" + r.path + "):\n```html\n" + r.text + "\n```" },
+    ];
+    try {
+      const out = await askModel(messages, 8000);
+      const m = out.match(/```(?:html)?\s*\n([\s\S]*?)```/i); const html = (m ? m[1] : out).trim();
+      if (/<html|<!doctype|<body|<div|<main/i.test(html) && html.length > 30) { r.text = html; r.edited = true; save(r); fixed++; lines.push("fixed: " + r.path); if (r.key === CUR) showPage(CUR); }
+      else lines.push("skipped (no valid HTML returned): " + r.path);
+    } catch (e) { lines.push("failed: " + r.path + " — " + e.message); }
+    show();
+  }
+  lines.push("— done: " + fixed + " page(s) repaired. Tap Site .zip to download the fixed copy.");
+  show(); drawPages(); log("ok", "offline auto-fix finished: " + fixed + " page(s)"); aiBusy = false; aiTools();
+}
+
 
 drawProjects();
 setCode(store.get("draft", STARTER), false);

@@ -991,7 +991,7 @@ const OWNER_EXTRAS = [
   ['recursive/flint-v1.1:free', '★ coding (free, always on) · Flint v1.1 · 40B MoE · built for coding agents · fast'],
   ['google/gemma-4-31b-it:free', 'coding (free, always on) · Gemma 4 31B · 262K context · quick all-rounder'],
   ['nvidia/nemotron-3.5-super-vl:free', 'coding + photos (free, always on) · Nemotron 3.5 Super VL · 1M context · reads screenshots'],
-  ['self:qwen4-35b-a3b-abliterated', '★ coding (free) · Qwen4 35B-A3B Abliterated · automatic GPU (wakes in ~8 min)'],
+  ['self:qwen4-35b-a3b-abliterated', '★ coding (free) · Qwen3.6 35B-A3B Abliterated · automatic GPU (wakes in ~8 min)'],
   ['self:ripple-65b-abliterated', '★ coding (free, slow) · Ripple 65B Abliterated · dense · automatic GPU (wakes in ~10 min)'],
   ['self:flint-v1.1-abliterated', 'Flint v1.1 Abliterated · 40B MoE · fastest · free · automatic GPU (wakes in ~8 min)'],
   ['self:whiterabbitneo-2.5-7b', '🛡 pentest (free) · WhiteRabbitNeo 2.5 7B · offensive + defensive security · automatic GPU (wakes in ~10 min)'],
@@ -1029,7 +1029,7 @@ const MEDIA = {
   'ltx-video-2b':         { n:'LTX-Video 2B · video clip', video:true },
   'wan2.1-t2v-1.3b':      { n:'Wan 2.1 1.3B · video clip', video:true },
 };
-const SELF_NAMES = { 'qwen4-35b-a3b-abliterated':'Qwen4 35B-A3B Abliterated', 'flint-v1.1-abliterated':'Flint v1.1 Abliterated',
+const SELF_NAMES = { 'qwen4-35b-a3b-abliterated':'Qwen3.6 35B-A3B Abliterated', 'flint-v1.1-abliterated':'Flint v1.1 Abliterated',
   'ripple-65b-abliterated':'Ripple 65B Abliterated', ...Object.fromEntries(Object.entries(MEDIA).map(([k, v])=> [k, v.n])) };
 const HOST_URL_RX = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$|^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/;
 /* UNISON Real's one rule: nothing involving minors (the GPU server checks this too). */
@@ -1074,7 +1074,7 @@ function renderHosts(){
   }));
 }
 /* ---- automatic GPU models (UNISON Cloud wakes them): status, wake button, model-list markers ---- */
-const GPU_NAMES = { ...Object.fromEntries(Object.entries(MEDIA).map(([k, v])=> [k, v.n.split(' · ')[0] + (v.video ? ' (video)' : ' (images)')])), 'flint-v1.1-abliterated':'Flint v1.1', 'qwen4-35b-a3b-abliterated':'Qwen4 35B-A3B', 'ripple-65b-abliterated':'Ripple 65B', 'whiterabbitneo-2.5-7b':'WhiteRabbitNeo 2.5 (pentest)' };
+const GPU_NAMES = { ...Object.fromEntries(Object.entries(MEDIA).map(([k, v])=> [k, v.n.split(' · ')[0] + (v.video ? ' (video)' : ' (images)')])), 'flint-v1.1-abliterated':'Flint v1.1', 'qwen4-35b-a3b-abliterated':'Qwen3.6 35B-A3B', 'ripple-65b-abliterated':'Ripple 65B', 'whiterabbitneo-2.5-7b':'WhiteRabbitNeo 2.5 (pentest)' };
 let GPU = {}, GPU_SETUP = '';
 async function refreshGpu(wake){
   if(!OWNER || !SITE_CFG.cloud || !(LICENSE && LICENSE.key)) return;

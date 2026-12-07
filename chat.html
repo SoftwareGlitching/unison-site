@@ -998,6 +998,7 @@ const OWNER_EXTRAS = [
   ['self:whiterabbitneo-2.5-7b', '🛡 pentest (free) · WhiteRabbitNeo 2.5 7B · offensive + defensive security · automatic GPU (wakes in ~10 min)'],
   ['self:dolphin-venice-24b-selfhost', 'Dolphin Venice 24B · the base model on your own GPU · free · automatic GPU (wakes in ~8 min)'],
   ['self:gpt-oss-20b-abliterated', 'gpt-oss 20B Abliterated · quick MoE · reasoning + tools · free · automatic GPU (wakes in ~8 min)'],
+  ['self:gemma-4-31b-heretic', '★ most uncensored · Gemma 4 31B Heretic · top UGI that fits your GPU · free · automatic GPU (wakes in ~8 min)'],
   ['self:gemma-3-27b-abliterated', 'Gemma 3 27B Abliterated · strong writing · free · automatic GPU (wakes in ~8 min)'],
   ['self:neuraldaredevil-8b-abliterated', 'NeuralDaredevil 8B Abliterated · smallest + fastest · 8K context · free · automatic GPU (wakes in ~6 min)'],
   ['feather:dphn/Dolphin-Mistral-24B-Venice-Edition', 'Featherless'],
@@ -1037,7 +1038,7 @@ const MEDIA = {
 const SELF_NAMES = { 'qwen4-35b-a3b-abliterated':'Qwen3.6 35B-A3B Abliterated', 'flint-v1.1-abliterated':'Flint v1.1 Abliterated',
   'ripple-65b-abliterated':'Ripple 65B Abliterated', 'whiterabbitneo-2.5-7b':'WhiteRabbitNeo 2.5 7B',
   'dolphin-venice-24b-selfhost':'Dolphin Venice 24B (self-hosted)', 'gemma-3-27b-abliterated':'Gemma 3 27B Abliterated',
-  'gpt-oss-20b-abliterated':'gpt-oss 20B Abliterated', 'neuraldaredevil-8b-abliterated':'NeuralDaredevil 8B Abliterated', ...Object.fromEntries(Object.entries(MEDIA).map(([k, v])=> [k, v.n])) };
+  'gpt-oss-20b-abliterated':'gpt-oss 20B Abliterated', 'neuraldaredevil-8b-abliterated':'NeuralDaredevil 8B Abliterated', 'gemma-4-31b-heretic':'Gemma 4 31B Heretic', ...Object.fromEntries(Object.entries(MEDIA).map(([k, v])=> [k, v.n])) };
 const HOST_URL_RX = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$|^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/;
 /* UNISON Real's one rule: nothing involving minors (the GPU server checks this too). */
 const MINOR_RX = /\b(child(ren)?|kids?|minors?|under[\s-]?aged?|teen(s|age|ager|agers)?|pre[\s-]?teens?|tweens?|loli(con)?|shota(con)?|toddlers?|infants?|school\s*(girl|boy|kid)s?|jail\s*bait|(young|little)\s+(girl|boy)s?|daughters?|nieces?|(1[0-7]|[1-9])\s*(yo|y\/?o|years?[\s-]*old)|(elementary|middle|junior\s*high|high)\s*school(er)?s?|grade\s*school(er)?s?|(pre)?pubescent|childlike|underdeveloped)\b/i;
@@ -1082,7 +1083,7 @@ function renderHosts(){
 }
 /* ---- automatic GPU models (UNISON Cloud wakes them): status, wake button, model-list markers ---- */
 const GPU_NAMES = { ...Object.fromEntries(Object.entries(MEDIA).map(([k, v])=> [k, v.n.split(' · ')[0] + (v.video ? ' (video)' : ' (images)')])), 'flint-v1.1-abliterated':'Flint v1.1', 'qwen4-35b-a3b-abliterated':'Qwen3.6 35B-A3B', 'ripple-65b-abliterated':'Ripple 65B', 'whiterabbitneo-2.5-7b':'WhiteRabbitNeo 2.5 (pentest)',
-  'dolphin-venice-24b-selfhost':'Dolphin Venice 24B', 'gemma-3-27b-abliterated':'Gemma 3 27B Abliterated', 'gpt-oss-20b-abliterated':'gpt-oss 20B Abliterated', 'neuraldaredevil-8b-abliterated':'NeuralDaredevil 8B' };
+  'dolphin-venice-24b-selfhost':'Dolphin Venice 24B', 'gemma-3-27b-abliterated':'Gemma 3 27B Abliterated', 'gpt-oss-20b-abliterated':'gpt-oss 20B Abliterated', 'neuraldaredevil-8b-abliterated':'NeuralDaredevil 8B', 'gemma-4-31b-heretic':'Gemma 4 31B Heretic' };
 let GPU = {}, GPU_SETUP = '';
 async function refreshGpu(wake){
   if(!OWNER || !SITE_CFG.cloud || !(LICENSE && LICENSE.key)) return;

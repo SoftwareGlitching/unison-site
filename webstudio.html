@@ -1036,7 +1036,15 @@ $("ask").addEventListener("keydown", (e) => { if (e.key === "Enter") $("askBtn")
 // site refused (403 / bot check / login) stays refused, and the AI is told to say so rather than work around it.
 let aiStop = false, aiBusy = false;
 async function askModel(messages, maxTokens, onText) {
-  const r = await relay("/chat", { messages, temperature: 0.2, max_tokens: maxTokens || 4000, ...($("brain").value ? { model: $("brain").value } : {}) });
+  let r;
+  const body = { messages, temperature: 0.2, max_tokens: maxTokens || 4000 };
+  try {
+    r = await relay("/chat", { ...body, ...($("brain").value ? { model: $("brain").value } : {}) });
+  } catch (e) {
+    // a specific model was pulled/unavailable: fall back to the base model, which UNISON Cloud fails over for us
+    if ($("brain").value && /unavailable|no endpoint|not found|404|for free/i.test(e.message || "")) r = await relay("/chat", body);
+    else throw e;
+  }
   const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "", out = "", think = "";
   for (;;) {
     const { value, done } = await reader.read(); if (done) break;
@@ -1093,7 +1101,11 @@ async function aiAnalyze() {
     const out = await askModel(messages, 3500, (t) => { if (!aiStop) $("pBody").innerHTML = "<pre style='white-space:pre-wrap;margin:0'>" + esc2(t) + "</pre>"; });
     $("pBody").innerHTML = "<pre style='white-space:pre-wrap;margin:0'>" + esc2(out) + "</pre><p style='margin-top:12px'><button class='btn' id='aiFixGo2'>Auto-fix these pages for offline</button></p>";
     $("aiFixGo2").onclick = aiFixOffline; log("ok", "AI analyzed the capture");
-  } catch (e) { $("pBody").innerHTML = "<p class='le error'>Analysis failed: " + esc2(e.message) + "</p>"; }
+  } catch (e) {
+    const dead = /unavailable|no endpoint|not found|404|for free/i.test(e.message || "");
+    $("pBody").innerHTML = "<p class='le error'>Analysis failed: " + esc2(e.message)
+      + (dead ? "<br><br>The free cloud model looks pulled by OpenRouter right now. Deploy the latest worker.js (it fails over to the same model on Featherless automatically), or pick a connected GPU model as the brain above." : "") + "</p>";
+  }
   finally { aiBusy = false; aiTools(); }
 }
 async function aiFixOffline() {

@@ -1545,8 +1545,9 @@ async function genImage(prompt, forceModel){
     }catch(e){
       c2.messages = c2.messages.filter(x=> x !== msg); persist(); renderChat();
       if(/isn't set up|UNISON_KV|GH_DISPATCH|starts automatically once/i.test(e.message || '')){
-        settings.imgModel = 'flux'; store.set('settings', settings); syncSetFields();
-        toast(nm + " isn't set up yet (guide Part 3) - using Flux", false);
+        // Fall back to Flux for THIS render only - never overwrite the owner's chosen image model,
+        // or one setup error silently traps them on Flux for every future picture.
+        toast(nm + ' needs the automatic GPU set up (GH_DISPATCH_TOKEN) or a connected Kaggle image session - using Flux just this once; your pick is kept', false);
         return genImage(prompt, 'flux');
       }
       toast(nm + ': ' + (e.name === 'AbortError'? 'took too long' : /failed to fetch|load failed|networkerror/i.test(e.message)? "couldn't reach it" : e.message), false);

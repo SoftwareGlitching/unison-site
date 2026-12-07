@@ -1833,7 +1833,7 @@ async function stream(c, depth){
     : lanM
     ? { model: lanM[1], messages:msgs, stream:true, temperature:Number(settings.temp) }
     : relay
-    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: OWNER ? 32000 : 8000, ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
+    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: OWNER ? 16000 : 8000, ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
     : cloud
     ? { model, messages:msgs, stream:true, temperature:Number(settings.temp), usage:{include:true} }
     : { model, messages:msgs, stream:true, options:{ temperature:Number(settings.temp) } };

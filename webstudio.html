@@ -315,7 +315,8 @@ const NAV_JS = "(function(){var P=function(m){try{parent.postMessage(m,'*')}catc
  + "['pushState','replaceState'].forEach(function(k){var o=history[k];history[k]=function(s,t,u){if(u!=null){try{P({unisonRoute:new URL(u,document.baseURI).href})}catch(e){}}try{return o.apply(this,arguments)}catch(e){}}});"
  + "var seen={},buf=[],t=0;function rep(u){if(!u||seen[u]||!/^https?:/i.test(u))return;seen[u]=1;buf.push(u);clearTimeout(t);t=setTimeout(function(){P({unisonRes:buf.splice(0,400)})},400)}"
  + "try{new PerformanceObserver(function(l){l.getEntries().forEach(function(e){rep(e.name)})}).observe({type:'resource',buffered:true})}catch(e){}"
- + "var F=window.fetch;if(F)window.fetch=function(i,o){var u='';try{u=new URL(typeof i==='string'?i:i.url,document.baseURI).href;rep(u)}catch(e){}return F.apply(this,arguments).catch(function(err){L('warn','the page asked for data and the site refused it here (CORS): '+u);throw err})};"
+ + "var Bh='';try{Bh=new URL(document.baseURI).host}catch(e){}function blk(){return new Response('{}',{status:200,headers:{'Content-Type':'application/json'}})}"
+ + "var F=window.fetch;if(F)window.fetch=function(i,o){var u='';try{u=new URL(typeof i==='string'?i:i.url,document.baseURI).href;rep(u)}catch(e){}if(u&&Bh&&(function(){try{return new URL(u).host===Bh}catch(e){return false}})()){L('page','a button asked the live server for data; offline it gets an empty reply');return Promise.resolve(blk())}return F.apply(this,arguments).catch(function(){return blk()})};"
  + "var O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){try{rep(new URL(u,document.baseURI).href)}catch(e){}return O.apply(this,arguments)};"
  + "window.addEventListener('error',function(e){var n=e.target;if(n&&n!==window&&(n.src||n.href)){L('warn','failed to load '+(n.src||n.href))}else if(e.message){L('error','script error: '+e.message+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''))}},true);"
  + "window.addEventListener('unhandledrejection',function(e){L('error','script error: '+(e.reason&&e.reason.message||e.reason))});"
@@ -833,10 +834,15 @@ $("crawlBtn").onclick = async () => {
 };
 
 // ---------- the dump: one zip per site, links rewritten to the local copies, scripts kept
-const SHIM = "(function(){var M=window.__UNISON_MAP||{},B=window.__UNISON_PAGE||location.href,R=new URL(window.__UNISON_ROOT||'./',location.href).href;"
- + "function L(u){try{var x=new URL(u,B);x.hash='';var p=M[x.href];if(!p){x.search='';p=M[x.href]}return p?R+p:null}catch(e){return null}}"
- + "var F=window.fetch;if(F)window.fetch=function(i,o){try{var l=L(typeof i==='string'?i:i.url);if(l)i=l}catch(e){}return F.call(this,i,o)};"
- + "var O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){var a=[].slice.call(arguments);var l=L(u);if(l)a[1]=l;return O.apply(this,a)};})();";
+const SHIM = "(function(){var M=window.__UNISON_MAP||{},B=window.__UNISON_PAGE||location.href,R=new URL(window.__UNISON_ROOT||'./',location.href).href,H='';"
+ + "try{H=new URL(B).host}catch(e){}"
+ + "function L(u){try{var x=new URL(u,B);x.hash='';var p=M[x.href];if(!p){x.search='';p=M[x.href]}if(p)return{local:R+p};return x.host===H?{dead:1}:null}catch(e){return null}}"
+ + "function blank(){return new Response('{}',{status:200,headers:{'Content-Type':'application/json'}})}"
+ + "var F=window.fetch;if(F)window.fetch=function(i,o){var u;try{u=typeof i==='string'?i:i.url}catch(e){u=''}var r=L(u);"
+ + "if(r&&r.local){i=typeof i==='string'?r.local:new Request(r.local,i)}else if(r&&r.dead){return Promise.resolve(blank())}"
+ + "return F.call(this,i,o).catch(function(){return blank()})};"
+ + "var O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){var a=[].slice.call(arguments);var r=L(u);"
+ + "if(r&&r.local)a[1]=r.local;else if(r&&r.dead)a[1]='data:application/json,%7B%7D';return O.apply(this,a)};})();";
 function buildMap() {
   const map = {}, noQ = {};
   for (const r of SITE.files.values()) {
@@ -1030,6 +1036,14 @@ async function askModel(messages, maxTokens, onText) {
   return out.trim() || think.trim();
 }
 const NO_BYPASS = " Never add, suggest, or describe anything that gets past a site's security, bot protection, logins, paywalls, or a 403 block. If a page was blocked, say plainly that it cannot be archived.";
+// strip the things that break an offline copy, at any size and without the AI (used for big pages)
+function hardenOffline(html) {
+  return html
+    .replace(/<script[^>]*>[\s\S]*?serviceWorker[\s\S]*?<\/script>/gi, "")
+    .replace(/navigator\.serviceWorker\.register\s*\([^)]*\)/gi, "Promise.reject('offline')")
+    .replace(/<script\b[^>]+src=["'][^"']*(google-analytics|googletagmanager|gtag\/js|connect\.facebook|sb\.scorecardresearch|segment\.(com|io)|hotjar|clarity\.ms|fullstory|mixpanel|doubleclick|onetrust|cookiebot|cookielaw|usercentrics)[^"']*["'][^>]*>\s*<\/script>/gi, "")
+    .replace(/<script\b(?![^>]*\bsrc=)[^>]*>(?:[^<]{0,6000}?(?:gtag\(|\bga\(|fbq\(|_satellite|dataLayer\.push|OneTrust|Cookiebot))[\s\S]*?<\/script>/gi, "");
+}
 function pageFacts(r) {
   const a = analyze(r);
   return `- ${r.path} (${r.url}): ${a.fw.join("/") || "plain HTML"}, ${a.scripts} scripts, ~${a.textLen} chars of text` +
@@ -1070,7 +1084,7 @@ async function aiFixOffline() {
   aiBusy = true; aiStop = false; openPanel("AI", '<button class="btn sm" id="aiStopB">Stop</button>'); $("aiStopB").onclick = () => aiStop = true;
   const pages = [...new Set(SITE.files.values())].filter((r) => r.page);
   const captured = [...new Set([...SITE.files.values()].map((r) => r.path))];
-  let done = 0, fixed = 0; const lines = [];
+  let done = 0, fixed = 0, fixed2 = 0; const lines = [];
   const show = () => { $("pBody").dataset.ai = "1"; $("pBody").innerHTML = "<p>Repairing pages for offline use… " + done + "/" + pages.length + (aiStop ? " (stopping)" : "") + "</p><ul>" + lines.map((l) => "<li>" + esc2(l) + "</li>").join("") + "</ul>"; };
   show();
   for (const r of pages) {
@@ -1080,7 +1094,12 @@ async function aiFixOffline() {
     const problems = LOG.filter((e) => (e.level === "error" || e.level === "warn") && (e.msg.includes(r.url) || e.msg.includes(r.path))).slice(-15).map((e) => e.msg);
     const needs = a.appShell || a.notes.length || problems.length;
     if (!needs) { lines.push("ok, no changes needed: " + r.path); show(); continue; }
-    if (r.text.length > 54000) { lines.push("too big to auto-fix (edit by hand): " + r.path); show(); continue; }
+    if (r.text.length > 54000) {   // too big to send whole to the model: harden it directly instead of skipping
+      const fixed = hardenOffline(r.text);
+      if (fixed !== r.text) { r.text = fixed; r.edited = true; save(r); fixed2++; lines.push("hardened (large page): " + r.path); if (r.key === CUR) showPage(CUR); }
+      else lines.push("ok (large page, nothing to strip): " + r.path);
+      show(); continue;
+    }
     show();
     const messages = [
       { role: "system", content: "You repair ONE captured HTML page so it works OFFLINE with no live server, keeping its look. Remove or neutralise anything that reaches the live site or third parties (fetch/XHR to servers, analytics, trackers, service-worker registration, live chat, consent/cookie walls that block the page). Make links and menus use only the captured files listed. If something genuinely needs a server, leave a clear static placeholder. Reply with ONLY the complete updated HTML in one ```html block, nothing else." + NO_BYPASS },
@@ -1094,7 +1113,7 @@ async function aiFixOffline() {
     } catch (e) { lines.push("failed: " + r.path + " — " + e.message); }
     show();
   }
-  lines.push("— done: " + fixed + " page(s) repaired. Tap Site .zip to download the fixed copy.");
+  lines.push("— done: " + fixed + " page(s) AI-repaired" + (fixed2 ? ", " + fixed2 + " large page(s) hardened" : "") + ". Tap Site .zip to download the fixed copy.");
   show(); drawPages(); log("ok", "offline auto-fix finished: " + fixed + " page(s)"); aiBusy = false; aiTools();
 }
 

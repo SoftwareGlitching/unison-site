@@ -146,6 +146,7 @@
       <button class="btn primary" id="zipBtn" title="The whole captured site as one .zip that works offline">Site .zip</button>
       <button class="btn" id="forgetBtn" title="Delete this site's capture from this device">Forget</button>
       <button class="btn" id="pubBtn" title="Publish this capture to your own GitHub Pages (for sites you own or have rebranded)">Publish live</button>
+      <button class="btn" id="rebuildBtn" title="Rebuild this page as a working app you own (your own brand + working buttons), in the chat builder">Rebuild</button>
       <button class="btn" id="importBtn" title="Add a page you saved yourself in Safari (Web Archive), or an .html / .mhtml file">Import</button>
       <input type="file" id="importInp" multiple hidden accept=".webarchive,.html,.htm,.mht,.mhtml,.css,.js,.json,.svg,.png,.jpg,.jpeg,.gif,.webp,.woff,.woff2,.ttf,application/x-webarchive,text/html">
     </div>
@@ -627,6 +628,7 @@ $("helpBtn").onclick = () => {
     <li><b>Report</b>: shows what was captured, what failed and why, and pages you haven't opened yet. <b>Retry failed</b> tries the misses again.</li>
     <li><b>Log</b>: every step, plus errors from inside the page. <b>Copy</b> it to share, <b>AI: fix what's broken</b> asks UNISON to repair the page.</li>
     <li><b>Import</b>: for a page the capture can't reach (it needs your login, or the site refuses UNISON Cloud), open it yourself in Safari → Share → Options → <b>Web Archive</b> → Save to Files, then tap Import and pick that file. It joins this site's capture with its styles and pictures.</li>
+    <li><b>Rebuild</b>: turns the captured page into a <b>working</b> app that's yours — same layout, but the buttons and forms actually work. It opens the chat builder, which writes a fresh project under your own name (not the original's brand) and hands you a .zip to publish. Use this when you need the thing to really function, not just look right.</li>
     <li><b>Publish live</b>: puts the capture on your own GitHub Pages at your-name.github.io/your-repo (one-time setup in Cloudflare). For your own sites, or clones you've rebranded — not a live copy of someone else's site.</li>
     <li><b>Site .zip</b>: downloads everything, links rewritten to the local copies. On a computer run START-windows.bat or START-mac.command, or upload the folder to any host.</li></ol>
     <h3>WORKS WELL</h3><p>Normal websites: business sites, blogs, portfolios, docs, landing pages, WordPress, most shops' public pages.</p>
@@ -778,6 +780,21 @@ $("pubBtn").onclick = () => {
     + "<div class='fld'><label>Repository on your account</label><input type='text' id='pubRepo' spellcheck='false' autocapitalize='off' autocomplete='off' value='" + esc2(def) + "'></div>"
     + "<button class='btn primary' id='pubGo'>Publish now</button><p class='le' style='margin-top:8px'>It becomes public at your-name.github.io/your-repo. Re-publish any time to update it.</p>";
   $("pubGo").onclick = () => { const n = $("pubRepo").value.trim().replace(/[^\w.-]/g, "-"); if (!n) return status("name the repository first", true); publishSite(n); };
+};
+$("rebuildBtn").onclick = () => {
+  openPanel("Rebuild");
+  if (!SITE || !CUR) { $("pBody").innerHTML = "<p>Open a captured page first (clone a site, then pick a page).</p>"; return; }
+  const r = SITE.files.get(CUR);
+  $("pBody").dataset.ai = "1";
+  $("pBody").innerHTML = "<p>Rebuild this page as a <b>working app you own</b>: same layout, but the buttons, menus and forms actually work. The project builder writes a fresh project under <b>your own</b> name (not the original's brand), which you can then publish live.</p>"
+    + "<div class='fld'><label>What should it do? (optional, but the more you say the better)</label><textarea id='rbSpec' rows='3' spellcheck='false' placeholder='e.g. a notes app that saves to the device; a shop that lists products from a JSON file; a dashboard with these tabs'></textarea></div>"
+    + "<button class='btn primary' id='rbGo'>Rebuild in the chat builder</button><p class='le' style='margin-top:8px'>This opens the chat and builds the project there, then hands you a .zip you can publish.</p>";
+  $("rbGo").onclick = () => {
+    const payload = { html: String(r.text || "").slice(0, 60000), host: SITE.host, spec: $("rbSpec").value.trim().slice(0, 1500), pages: [...new Set(SITE.files.values())].filter((x) => x.page).map((x) => x.path).slice(0, 40) };
+    try { localStorage.setItem("unison_ws_rebuild", JSON.stringify(payload)); } catch (e) { status("that page is too large to hand off — try a simpler page", true); return; }
+    log("ok", "handed " + SITE.host + " to the chat builder to rebuild");
+    location.href = "chat.html";
+  };
 };
 async function publishSite(repo) {
   if (!SITE || !SITE.files.size) return status("clone a site first", true);

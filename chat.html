@@ -2876,7 +2876,27 @@ window.unisonBoot = async (acc)=>{
   renderWelcomeIfEmpty();
   if(PENDING_HOST && OWNER) addHost(PENDING_HOST).catch(e=> toast(e.message, false));
   PENDING_HOST = '';
+  if(OWNER) tryRebuildHandoff();
 };
+// Web Studio hands a captured page here to be rebuilt as the user's own working app (own brand, own backend).
+function tryRebuildHandoff(){
+  let data; try{ data = JSON.parse(localStorage.getItem('unison_ws_rebuild') || 'null'); }catch(e){ data = null; }
+  if(!data || !data.html) return;
+  try{ localStorage.removeItem('unison_ws_rebuild'); }catch(e){}
+  if(!(isCloud() && LICENSE && LICENSE.key) && !(/^kag:/.test(activeModel() || ''))){ toast('Connect UNISON Cloud to rebuild captures', false); return; }
+  const c = newConv(true);
+  const ref = String(data.html).slice(0, 22000);
+  const pages = Array.isArray(data.pages) ? data.pages.slice(0, 40).join(', ') : '';
+  const req = 'Rebuild this captured web page as a complete, working app that I own. '
+    + 'Match the layout and visual style of the reference closely, but make it genuinely functional: wire up the buttons, menus, tabs, forms and interactions so they actually work, client-side, saving any data in the browser (localStorage) with no server needed, unless I say otherwise below. '
+    + "This is MY OWN app, not a copy of the original: use a neutral placeholder brand name, and do not copy the original site's name, logo or trademarks. "
+    + (data.spec ? 'What it should do: ' + data.spec + '. ' : '')
+    + (pages ? 'For reference, the original site had these pages: ' + pages + '. ' : '')
+    + 'Reference layout (captured HTML to match the look of):\n```html\n' + ref + '\n```';
+  const um = { role:'user', content:'Rebuild my capture of ' + (data.host || 'the page') + ' as a working app I own' + (data.spec ? ': ' + data.spec : ''), t:Date.now() };
+  c.messages.push(um); persist(); renderChat();
+  buildProject(c, req);
+}
 </script>
 <script>
 /* digital rain behind the chat */

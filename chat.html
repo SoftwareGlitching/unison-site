@@ -1854,6 +1854,22 @@ async function stream(c, depth){
   let acc = '', think = '', lastPaint = 0, meta = {};
   const t0 = performance.now();
 
+  // Kaggle models load into the GPU before the first token. Instead of an endless dots loop,
+  // show a plain "starting <model>…" status with elapsed seconds until the reply begins.
+  let gotByte = false, warmTimer = null; const tWarm = Date.now();
+  const warmLabel = kag ? (SELF_NAMES[kagId] || kagId) : '';
+  const warmTick = ()=>{
+    if(gotByte || !mc.isConnected){ return; }
+    const s = Math.round((Date.now() - tWarm) / 1000);
+    const stage = s < 15 ? 'getting your GPU ready…'
+                : s < 75 ? 'loading the model — the first reply after a wake takes a minute or two…'
+                : 'still loading — the biggest models (Ripple, Qwen) can take several minutes…';
+    mc.innerHTML = '<span class="wake">starting ' + esc(warmLabel) + ' on your Kaggle GPU · ' + stage + ' · ' + s + 's</span><span class="caret"></span>';
+    warmTimer = setTimeout(warmTick, 1000);
+  };
+  const warmStop = ()=>{ gotByte = true; if(warmTimer){ clearTimeout(warmTimer); warmTimer = null; } };
+  if(kag) warmTimer = setTimeout(warmTick, 2000);
+
   const paint = ts=>{
     // redraw less often as the reply grows: re-reading a long reply many times a second froze some phones
     if(ts - lastPaint < Math.min(140 + acc.length / 25, 700)) return;
@@ -1923,9 +1939,11 @@ async function stream(c, depth){
         }
         let j; try{ j = JSON.parse(line); }catch(e){ continue; }
         onPayload(j);
+        if(!gotByte && (acc || think)) warmStop();
         paint(performance.now());
       }
     }
+    warmStop();
     if(!acc && think) acc = think;
     if(!meta.eval_count && acc){
       meta = { eval_count: Math.round(acc.length/4), eval_duration:(performance.now()-t0)*1e6, est:true };
@@ -1935,6 +1953,7 @@ async function stream(c, depth){
     try{ await projAfterReply(c, amsg); }catch(e){ toast('Project: ' + e.message, false); }
     persist();
   }catch(err){
+    warmStop();
     if(err.name === 'AbortError'){
       if(acc) c.messages.push({ role:'assistant', content:acc+' *(stopped)*', model, t:Date.now() });
       persist();

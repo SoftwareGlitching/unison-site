@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261207-1855';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261207-1905';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1891,7 +1891,9 @@ async function stream(c, depth){
     if(!waking){
       const s = Math.round((Date.now() - tWarm) / 1000);
       let txt;
-      if(kag){
+      if(!OWNER){
+        txt = 'UNISON is thinking…';
+      }else if(kag){
         txt = 'starting ' + esc(warmLabel) + ' on your Kaggle GPU · ' + (s < 15 ? 'getting your GPU ready…'
             : s < 75 ? 'loading the model — the first reply after a wake takes a minute or two…'
             : 'still loading — the biggest models (Ripple, Qwen) can take several minutes…');
@@ -1902,7 +1904,7 @@ async function stream(c, depth){
             : s < 45 ? esc(warmLabel) + ' is working on it…'
             : esc(warmLabel) + ' is still working on it…';
       }
-      mc.innerHTML = '<span class="wake">' + txt + ' · ' + s + 's</span><span class="caret"></span>';
+      mc.innerHTML = '<span class="wake">' + txt + (OWNER ? ' · ' + s + 's' : '') + '</span><span class="caret"></span>';
     }
     warmTimer = setTimeout(warmTick, 1000);
   };
@@ -1949,8 +1951,17 @@ async function stream(c, depth){
     if(pass > 0) body.messages = firstMsgs.concat([{ role:'assistant', content:acc }, { role:'user', content:CONT }]);
     let res;
     const tWake = Date.now();
-    for(;;){
-      res = await fetch(url, { method:'POST', headers, body: JSON.stringify(body), signal: aborter.signal });
+    for(let tries = 0; ; ){
+      // Members never see an error for a busy or hiccuping server: UNISON keeps "thinking" and quietly tries again
+      // (about 3 minutes in all). The owner sees the real error straight away.
+      const quiet = relay && !OWNER && tries < 25;
+      try{ res = await fetch(url, { method:'POST', headers, body: JSON.stringify(body), signal: aborter.signal }); }
+      catch(e){ if(e.name === 'AbortError' || !quiet) throw e; res = null; }
+      if(quiet && (!res || [408, 425, 429, 500, 502, 503, 504].includes(res.status))){
+        tries++; await new Promise((ok, no)=>{ const t = setTimeout(ok, Math.min(2000 + tries * 1500, 10000));
+          aborter.signal.addEventListener('abort', ()=>{ clearTimeout(t); no(new DOMException('stopped', 'AbortError')); }, { once:true }); });
+        continue;
+      }
       if(!(relay && OWNER && res.status === 202)) break;
       const jw = await res.json().catch(()=> ({}));
       const mins = Math.round((Date.now() - tWake) / 60e3);
@@ -1998,7 +2009,7 @@ async function stream(c, depth){
       }
     }
     if(finish === 'length' && acc && pass < 6){
-      mc.innerHTML = md(acc) + '<span class="wake">continuing (part ' + (pass + 2) + ')…</span><span class="caret"></span>';
+      mc.innerHTML = md(acc) + '<span class="wake">' + (OWNER ? 'continuing (part ' + (pass + 2) + ')…' : 'UNISON is thinking…') + '</span><span class="caret"></span>';
       scrollBottom();
       continue;
     }
@@ -2811,7 +2822,7 @@ async function callModel(messages, maxTokens, onTick){
     if(building && building.stop) throw new Error('stopped');
     const r = await fetch(url, { method:'POST', headers, body: JSON.stringify(body), signal: building && building.ctl.signal });
     if(r.status === 202){ const j = await r.json().catch(()=> ({})); if(wait > 220) throw new Error('your GPU took too long to wake'); onTick && onTick('waking up your GPU…'); await new Promise(res=> setTimeout(res, Math.min(Math.max(Number(j.retry) || 15, 5), 30) * 1000)); continue; }
-    if(r.status === 429){ if(wait > 6) throw new Error('rate limited'); onTick && onTick('slowing down for the rate limit…'); await new Promise(res=> setTimeout(res, 12000)); continue; }
+    if(r.status === 429 || (!OWNER && [408, 500, 502, 503, 504].includes(r.status))){ if(wait > 20) throw new Error('UNISON is busy right now: try again in a few minutes'); onTick && onTick(OWNER ? 'slowing down for the rate limit…' : 'UNISON is thinking…'); await new Promise(res=> setTimeout(res, OWNER ? 12000 : 6000)); continue; }
     if(!r.ok){ const j = await r.json().catch(()=> ({})); throw new Error(j.error || ('HTTP ' + r.status)); }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', think = '', finish = '';
     for(;;){
@@ -2853,7 +2864,7 @@ async function buildProject(c, request){
     for(let i = 0; i < 2 && !plan; i++){
       const r = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
         'Plan this project and reply with ONLY a JSON object, no other text:\n{"name":"short-folder-name","summary":"2-3 sentences","stack":"languages/frameworks","files":[{"path":"relative/path.ext","purpose":"what it contains"}],"run":"exact steps to run it"}\n' +
-        'Include EVERY file needed for it to run (entry points, components, styles, config such as package.json or requirements.txt, assets written as code like SVG) plus README.md. At most ' + maxFiles + ' files. Prefer fewer, fuller files.\n\nRequest: ' + request }], 8000, note);
+        'Include EVERY file needed for it to run (entry points, components, styles, config such as package.json or requirements.txt, assets written as code like SVG) plus README.md. At most ' + maxFiles + ' files. Prefer fewer, fuller files.\n\nRequest: ' + request }], maxTok, note);
       plan = extractJSON(r.text);
       if(plan && Array.isArray(plan.files)) plan.files = plan.files.map(f=> ({ path: cleanPath(f.path || ''), purpose: String(f.purpose || '').slice(0, 300) })).filter(f=> f.path).slice(0, maxFiles);
       if(!plan || !plan.files || !plan.files.length) plan = null;
@@ -2873,7 +2884,7 @@ async function buildProject(c, request){
       const ask = [{ role:'system', content: BUILD_SYS }, { role:'user', content:
         'Project: ' + name + ' (' + (plan.stack || '') + ')\nRequest: ' + request + '\n\nAll files in the project:\n' + planText + '\n' +
         (ctx.length ? '\nFiles already written (stay consistent with their names, exports, ids and classes):' + ctx.join('\n') + '\n' : '') +
-        '\nNow write the COMPLETE contents of ' + f.path + ' (' + f.purpose + '). Reply with only one fenced code block containing the whole file.' }];
+        '\nNow write the COMPLETE contents of ' + f.path + ' (' + f.purpose + ').' + (/\.html?$/i.test(f.path) ? ' Link every stylesheet and script from the file list above by its exact relative path (from this file\'s folder) with <link rel="stylesheet"> in <head> and <script src> before </body>, so the page works when opened straight from the unzipped folder.' : '') + ' Reply with only one fenced code block containing the whole file.' }];
       let r = await callModel(ask, maxTok, note), text = r.text;
       for(let k = 0; k < 12 && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
         note('continuing ' + f.path + '…');
@@ -2899,6 +2910,22 @@ async function buildProject(c, request){
       const body = stripFence(r.text, p); files.set(p, body);
       const cm = commentFor(p), ext = (p.split('.').pop() || '').toLowerCase();
       msg.content += '\n```' + (LANG[ext] || '') + '\n' + (cm ? cm + '\n' : '') + body + '```\n';
+    }
+    // 4) make sure plain web pages actually load their CSS and JS (no build tool: index.html is opened directly)
+    if(![...files.keys()].some(p=> /(^|\/)(package\.json|vite\.config|webpack\.config)/i.test(p))){
+      const rel = (from, to)=>{ const a = from.split('/').slice(0, -1), b = to.split('/'); while(a.length && b.length > 1 && a[0] === b[0]){ a.shift(); b.shift(); } return '../'.repeat(a.length) + b.join('/'); };
+      const allText = [...files.values()].join('\n');
+      for(const [p, t] of files){
+        if(!/\.html?$/i.test(p)) continue; let h = t, changed = false;
+        for(const q of files.keys()){
+          const r2 = rel(p, q), base = q.split('/').pop();
+          if(/\.css$/i.test(q) && !h.includes(base)){ const tag = '<link rel="stylesheet" href="' + r2 + '">'; h = /<\/head>/i.test(h) ? h.replace(/<\/head>/i, '  ' + tag + '\n</head>') : tag + '\n' + h; changed = true; }
+          if(/\.js$/i.test(q) && !/(^|\/)(server|sw|service-worker)\.js$/i.test(q) && !h.includes(base) && !allText.replace(t, '').match(new RegExp('(import|require)[^\\n]*' + base.replace(/\./g, '\\.')))){
+            const tag = '<script' + (/^\s*(import|export)\b/m.test(files.get(q)) ? ' type="module"' : '') + ' src="' + r2 + '"><\/script>'; h = /<\/body>/i.test(h) ? h.replace(/<\/body>(?![\s\S]*<\/body>)/i, '  ' + tag + '\n</body>') : h + '\n' + tag; changed = true; }
+        }
+        if(changed){ files.set(p, h); msg.content = msg.content.replace(t, h); }
+      }
+      keepBuilt(msg, files);
     }
     msg.content += '\n**Run it:** ' + (plan.run || 'see README.md') + '\n\nAll ' + files.size + ' files are in the zip below.';
     delete msg.building; delete msg.note; msg.buildFiles = files.size; msg.buildName = name;

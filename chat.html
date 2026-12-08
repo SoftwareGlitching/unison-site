@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261207-2358';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261208-1440';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1500,6 +1500,25 @@ function renderWelcome(){
 }
 
 /* ================= image generation (Pollinations — free, no key) ================= */
+// Phones pause a web page when you switch apps, which kills its open requests. When that happens UNISON waits
+// until you're back and carries on (the GPU keeps waking on the server meanwhile) instead of failing.
+// Only closing the app stops it.
+let BACK_AT = 0;
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) BACK_AT = Date.now(); });
+const wasAway = ()=> document.hidden || Date.now() - BACK_AT < 20000 || !navigator.onLine;
+const untilBack = ()=> new Promise(ok=>{
+  const go = ()=> setTimeout(ok, 1000);
+  if(!document.hidden && navigator.onLine) return go();
+  const f = ()=>{ if(!document.hidden && navigator.onLine){ document.removeEventListener('visibilitychange', f); window.removeEventListener('online', f); go(); } };
+  document.addEventListener('visibilitychange', f); window.addEventListener('online', f);
+});
+async function bgFetch(url, opts, tries = 10){
+  for(let i = 0; ; i++){
+    try{ return await fetch(url, opts); }
+    catch(e){ if(e.name === 'AbortError' || i >= tries || !wasAway()) throw e; await untilBack(); }
+  }
+}
+
 async function genImage(prompt, forceModel){
   if(!prompt || !prompt.trim()){ toast('Type what to draw first, then hit the image button', false); return; }
   const im = OWNER ? (forceModel || settings.imgModel || 'flux') : 'flux';
@@ -1542,7 +1561,7 @@ async function genImage(prompt, forceModel){
       }else{            // automatic: UNISON Cloud wakes your GPU when it's asleep, then polls the render
         let job = '';
         for(;;){
-          const r = await fetch(SITE_CFG.cloud.replace(/\/+$/,'') + '/image', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + LICENSE.key },
+          const r = await bgFetch(SITE_CFG.cloud.replace(/\/+$/,'') + '/image', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + LICENSE.key },
             body: JSON.stringify(job ? { model: im, job } : { prompt: prompt.trim(), model: im }) });
           const j = await r.json().catch(()=> ({}));
           if(r.status === 202){
@@ -1961,7 +1980,7 @@ async function stream(c, depth){
       // Members never see an error for a busy or hiccuping server: UNISON keeps "thinking" and quietly tries again
       // (about 3 minutes in all). The owner sees the real error straight away.
       const quiet = relay && !OWNER && tries < 25;
-      try{ res = await fetch(url, { method:'POST', headers, body: JSON.stringify(body), signal: aborter.signal }); }
+      try{ res = await bgFetch(url, { method:'POST', headers, body: JSON.stringify(body), signal: aborter.signal }); }
       catch(e){ if(e.name === 'AbortError' || !quiet) throw e; res = null; }
       if(quiet && (!res || [408, 425, 429, 500, 502, 503, 504].includes(res.status))){
         tries++; await new Promise((ok, no)=>{ const t = setTimeout(ok, Math.min(2000 + tries * 1500, 10000));
@@ -2000,7 +2019,11 @@ async function stream(c, depth){
       // Never hang forever: if nothing at all arrives for 150 seconds, drop this try (it's re-sent below).
       let tm, rr;
       try{ rr = await Promise.race([reader.read(), new Promise((_, no)=>{ tm = setTimeout(()=> no(new Error('__stall')), 150000); })]); }
-      catch(e){ if(e.message !== '__stall') throw e; stalled = true; try{ reader.cancel(); }catch(_){} break; }
+      catch(e){
+        if(e.message !== '__stall' && (e.name === 'AbortError' || !wasAway())) throw e;
+        if(e.message !== '__stall') await untilBack();   // cut off while you were in another app: pick it back up
+        stalled = true; try{ reader.cancel(); }catch(_){} break;
+      }
       finally{ clearTimeout(tm); }
       const {done, value} = rr;
       if(done) break;
@@ -2852,7 +2875,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
       if(Date.now() - lastByte > 120000){ stalled = true; ctl.abort(); }
     }, 1000);
     let r;
-    try{ r = await fetch(url, { method:'POST', headers, body: JSON.stringify(body), signal: ctl.signal }); }
+    try{ r = await bgFetch(url, { method:'POST', headers, body: JSON.stringify(body), signal: ctl.signal }); }
     catch(e){ clearInterval(dog); if(outer && outer.aborted) throw new Error('stopped'); if(stalls++ < 3){ continue; } throw new Error(stalled ? 'UNISON stopped responding: try again in a minute' : e.message); }
     lastByte = Date.now();
     if(r.status === 202 || !r.ok) clearInterval(dog);
@@ -2877,6 +2900,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
     }catch(e){
       clearInterval(dog);
       if(outer && outer.aborted) throw new Error('stopped');
+      if(!stalled && wasAway() && !(outer && outer.aborted) && stalls++ < 6){ await untilBack(); continue; }   // app was in the background
       if(stalled && stalls++ < 3) continue;          // stuck mid-reply: ask again
       throw stalled ? new Error('UNISON stopped responding: try again in a minute') : e;
     }

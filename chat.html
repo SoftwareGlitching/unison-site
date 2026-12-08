@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261208-1510';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261208-1700';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1567,7 +1567,7 @@ async function genImage(prompt, forceModel){
           if(r.status === 202){
             if(mm() > 50) throw new Error('took too long - try again');
             if(j.job){ job = j.job; setNote((M.video ? 'rendering your video' : 'painting') + (mm() ? ' · ' + mm() + ' min' : '')); }
-            else { const w = Number(j.wait) || 15; setNote('waking up the GPU for ' + nm + ' · up to ' + Math.max(1, Math.round(w / 2.5) - mm()) + ' min'); }
+            else { const w = Number(j.wait) || 15; setNote(j.stage ? '⚡ ' + j.stage + ' · total ' + mm() + ' min' : 'waking up the GPU for ' + nm + ' · up to ' + Math.max(1, Math.round(w / 2.5) - mm()) + ' min'); }
             await sleep(Math.min(Math.max(Number(j.retry) || 15, 4), 30) * 1000);
             continue;
           }
@@ -1994,7 +1994,10 @@ async function stream(c, depth){
       if(pass > 0) break;
       const nm = String(jw.model || model).replace(/^self:/, '');
       waking = true;
-      mc.innerHTML = '<span class="wake">waking up ' + esc(nm) + ' on your GPU · ' + (mins < 9 ? 'about ' + Math.max(1, 8 - mins) + ' min' : 'first start builds its engine once, up to ~30 min') + '</span><span class="caret"></span>';
+      // Live status from the start itself (GitHub, Kaggle queue, build, download, loading), with the total time so far.
+      const stg = jw.stage ? esc(jw.stage) + (jw.stageAt ? ' <span style="opacity:.6">(' + Math.max(0, Math.round((Date.now() - jw.stageAt) / 1000)) + 's ago)</span>' : '')
+                           : 'waking up ' + esc(nm) + ' on your GPU';
+      mc.innerHTML = '<span class="wake">⚡ ' + stg + '<br>total ' + mins + ' min · first start builds its engine once (20–40 min), later starts about 8 min</span><span class="caret"></span>';
       await new Promise((ok, no)=>{ const t = setTimeout(ok, Math.min(Math.max(Number(jw.retry) || 15, 5), 30) * 1000);
         aborter.signal.addEventListener('abort', ()=>{ clearTimeout(t); no(new DOMException('stopped', 'AbortError')); }, { once:true }); });
     }

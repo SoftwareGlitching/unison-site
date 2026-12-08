@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261207-1930';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261207-1950';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1450,7 +1450,8 @@ function buildMsg(m, idx){
   mc.innerHTML = md(m.content || '');
   if(m.role === 'assistant' && !m.err) addFileButtons(mc);
   if(m.role === 'assistant' && (m.projChanges || m.projNote)) addProjBar(d, m);
-  if(m.building){ const n = document.createElement('div'); n.className = 'buildnote'; n.textContent = '⚙ ' + (m.note || 'working…'); mc.prepend(n); }
+  if(m.building){ mc.querySelectorAll('.zipbar').forEach(z=> z.remove());   // download-all appears when the build is done
+    const n = document.createElement('div'); n.className = 'buildnote'; n.textContent = '⚙ ' + (m.note || 'working…'); mc.appendChild(n); }
   if(m.builtFiles){ const zr = mc.querySelector('.zipbar .zr') || mc.querySelector('.zipbar .zc'); if(zr){ zr.innerHTML = '<i data-lucide="download"></i>project .zip (' + Object.keys(m.builtFiles).length + ' files)'; zr.onclick = ()=> saveZip(new Map(Object.entries(m.builtFiles)), m.buildName || zipName()); icons(); } }
   // attached photo thumbnails in user messages
   (m.images||[]).forEach(u=>{
@@ -2810,7 +2811,7 @@ function wantsBuild(text){
   if(typeof PROJ !== 'undefined' && PROJ) return false;          // a project folder is open: requests edit those files instead
   return BUILD_RX.test(text) && !/\b(fix|change|update|edit|add|remove|rename|explain|debug|review|why)\b/i.test(text.slice(0, 30));
 }
-async function callModel(messages, maxTokens, onTick){
+async function callModel(messages, maxTokens, onTick, onText){
   const kagId = OWNER && /^kag:/.test(activeModel() || '') ? activeModel().slice(4) : '';
   const kag = kagId ? selfHosts()[kagId] : null;
   if(!kag && !(isCloud() && LICENSE && LICENSE.key)) throw new Error('The project builder needs UNISON Cloud (or your own GPU session).');
@@ -2847,7 +2848,7 @@ async function callModel(messages, maxTokens, onTick){
       for(const ln of lines){
         const t = ln.trim(); if(!t.startsWith('data:')) continue; const d = t.slice(5).trim(); if(d === '[DONE]') continue;
         try{ const j = JSON.parse(d); const ch = j.choices && j.choices[0]; if(!ch) continue;
-          if(ch.delta){ text += ch.delta.content || ''; think += ch.delta.reasoning_content || ch.delta.reasoning || ''; }
+          if(ch.delta){ text += ch.delta.content || ''; think += ch.delta.reasoning_content || ch.delta.reasoning || ''; if(onText && ch.delta.content) onText(text); }
           if(ch.finish_reason) finish = ch.finish_reason;
           if(j.error) throw new Error(j.error.message || 'model error'); }catch(e){ if(/model error|error/i.test(e.message) && !/JSON/.test(e.message)) throw e; }
       }
@@ -2880,12 +2881,24 @@ async function buildProject(c, request){
   const msg = { role:'assistant', content:'', building:true, note:'planning the project…', t:Date.now(), model: activeModel() };
   c.messages.push(msg); renderChat();
   let noteBase = 'planning the project…';
+  // Update only this bubble (no full redraw, no forced jump): finished files, then the file being written
+  // right now, then the progress line at the bottom. Follows along only if you're already at the bottom.
+  let live = '', liveTimer = 0;
+  const paintBuild = ()=>{
+    liveTimer = 0; if(!msg.building) return;   // finished: the normal view (with the download bar) takes over
+    const el = [...document.querySelectorAll('.msg.ai .bubble .mc')].pop(); if(!el) return;
+    el.innerHTML = md((msg.content || '') + live);
+    addFileButtons(el); el.querySelectorAll('.zipbar').forEach(z=> z.remove());
+    const n = document.createElement('div'); n.className = 'buildnote'; n.textContent = '⚙ ' + (msg.note || 'working…'); el.appendChild(n);
+    scrollBottom();
+  };
+  const showBuild = ()=>{ if(!liveTimer) liveTimer = setTimeout(paintBuild, Math.min(350 + ((msg.content || '').length + live.length) / 40, 1500)); };   // slower redraws as it grows, so phones don't freeze
   const note = (t, tick)=>{
     // everyone sees the real step and a seconds counter (it never names the model)
     if(tick === true) t = noteBase + ' · ' + t + 's';
     else if(t === 'UNISON is thinking…') t = noteBase;   // a busy wait keeps showing the current step
     else noteBase = t;
-    msg.note = t; const el = [...document.querySelectorAll('.msg.ai .bubble')].pop(); if(el){ let n = el.querySelector('.buildnote'); if(!n){ n = document.createElement('div'); n.className = 'buildnote'; el.prepend(n); } n.textContent = '⚙ ' + t; } };
+    msg.note = t; const el = [...document.querySelectorAll('.msg.ai .bubble .mc')].pop(); if(el){ let n = el.querySelector('.buildnote'); if(!n){ n = document.createElement('div'); n.className = 'buildnote'; el.appendChild(n); } n.textContent = '⚙ ' + t; } };
   const files = new Map();
   try{
     // 1) plan
@@ -2902,7 +2915,7 @@ async function buildProject(c, request){
     if(!plan.files.some(f=> /readme\.md$/i.test(f.path))) plan.files.push({ path:'README.md', purpose:'what it is, setup and how to run' });
     const name = cleanPath(plan.name || '').replace(/\//g, '-') || 'project'; msg.buildName = name;
     const planText = plan.files.map(f=> '- ' + f.path + ': ' + f.purpose).join('\n');
-    msg.content = '**' + name + '**: ' + (plan.summary || '') + '\n\nPlan (' + plan.files.length + ' files):\n' + planText + '\n'; renderChat();
+    msg.content = '**' + name + '**: ' + (plan.summary || '') + '\n\nPlan (' + plan.files.length + ' files):\n' + planText + '\n'; paintBuild();
     // 2) write every file
     for(let i = 0; i < plan.files.length; i++){
       const f = plan.files[i]; note('writing ' + f.path + ' (' + (i + 1) + '/' + plan.files.length + ')…');
@@ -2914,17 +2927,21 @@ async function buildProject(c, request){
         'Project: ' + name + ' (' + (plan.stack || '') + ')\nRequest: ' + request + '\n\nAll files in the project:\n' + planText + '\n' +
         (ctx.length ? '\nFiles already written (stay consistent with their names, exports, ids and classes):' + ctx.join('\n') + '\n' : '') +
         '\nNow write the COMPLETE contents of ' + f.path + ' (' + f.purpose + ').' + (/\.html?$/i.test(f.path) ? ' Link every stylesheet and script from the file list above by its exact relative path (from this file\'s folder) with <link rel="stylesheet"> in <head> and <script src> before </body>, so the page works when opened straight from the unzipped folder.' : '') + ' Reply with only one fenced code block containing the whole file.' }];
-      let r = await callModel(ask, maxTok, note), text = r.text;
+      const cmF = commentFor(f.path), extF = (f.path.split('.').pop() || '').toLowerCase();
+      const liveOf = (t)=> '\n```' + (LANG[extF] || '') + '\n' + (cmF ? cmF + '\n' : '') + stripFence(t, f.path) + '\n```\n';
+      let r = await callModel(ask, maxTok, note, (t)=>{ live = liveOf(t); showBuild(); }), text = r.text;
       for(let k = 0; k < 12 && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
         note('continuing ' + f.path + '…');
-        r = await callModel([...ask, { role:'assistant', content: text }, { role:'user', content:'You were cut off. Continue exactly where you stopped, with no repetition and no fence or commentary: just the rest of the file.' }], maxTok, note);
+        const before = text.replace(/\n```\s*$/, '');
+        r = await callModel([...ask, { role:'assistant', content: text }, { role:'user', content:'You were cut off. Continue exactly where you stopped, with no repetition and no fence or commentary: just the rest of the file.' }], maxTok, note,
+          (t)=>{ live = liveOf(before + t.replace(/^```[^\n]*\n/, '')); showBuild(); });
         text = text.replace(/\n```\s*$/, '') + r.text.replace(/^```[^\n]*\n/, '');
       }
       const body = stripFence(text, f.path);
       files.set(f.path, body);
       const cm = commentFor(f.path), ext = (f.path.split('.').pop() || '').toLowerCase();
       msg.content += '\n```' + (LANG[ext] || '') + '\n' + (cm ? cm + '\n' : '') + body + '```\n';
-      keepBuilt(msg, files); persist(); renderChat();
+      live = ''; keepBuilt(msg, files); persist(); paintBuild();
     }
     // 3) anything referenced but missing? (local src/href/import paths)
     const missing = new Set();

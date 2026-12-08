@@ -919,7 +919,7 @@ const isVision = n => VISION_RX.test(String(n));
 function modelTag(n){
   n = String(n);
   if(/^(race|horde):abl$/.test(n) || /abliterat|heretic|hauhau|orcacyber/i.test(n)) return 'ABLITERATED';
-  if(n === 'base') return 'UNCENSORED';
+  if(n === 'base') return 'STANDARD';   // base is now NVIDIA Nemotron (normal safety training)
   if(VISION_RX.test(n)) return 'VISION';
   if(/dolphin|venice|uncens|cydonia|drummer|mytho|noromaid|pygmalion|metharme|airoboros|toppy|unslop|stheno|lumimaid|magnum|erebus|whiterabbit/i.test(n)) return 'UNCENSORED';
   if(/hermes/i.test(n)) return 'LOW REFUSAL';
@@ -983,7 +983,7 @@ const isMainLocal = n => /dolphin-mistral/i.test(n);
 const OWNER_EXTRAS = [
   // Trusted only: open weights recorded in models/TRUSTED.md. (Closed / unverified hosts are off by policy.)
   // Owner rule: abliterated or no-refusal (uncensored) models only, plus top picks for coding or pentesting.
-  ['base', 'UNISON base · what members get (Dolphin Venice 24B, uncensored)'],
+  ['base', 'UNISON base · what members get (NVIDIA Nemotron 3.5 Super VL, free · reads photos)'],
   ['race:abl', '⚡ Fastest Uncensored — Auto-Race (trusted open-weight brains)'],
   ['orca:orca/orcacyber-flash-1.0', '★ best coding · 🛡 pentest · DeepSeek V4.1 Flash Abliterated · 748B · text + vision · OrcaRouter (paid)'],
   ['orca:orca/orcacyber-qwen3.8-flash-next', '★ coding · 🛡 pentest · Qwen3.8 Flash Next Abliterated · 177B MoE · text + vision · OrcaRouter (paid)'],
@@ -1731,11 +1731,20 @@ async function send(){
   if(text && wantsBuild(text)){ um.content = text.replace(/^\/build\s*/i, ''); persist(); return buildProject(c, um.content); }
   if(/^\/chat\s/i.test(text)){ um.content = text.replace(/^\/chat\s*/i, ''); persist(); }
   await stream(c);
+  // The model said it can't browse? Search for it and answer again, once, with live results.
+  const last = c.messages[c.messages.length - 1];
+  if(text && !um.web && last && last.role === 'assistant' && !last.err && CANT_WEB.test(String(last.content || '').slice(0, 1500))
+     && SITE_CFG.cloud && LICENSE && LICENSE.key){
+    $('#foot-model').textContent = 'searching the web…';
+    try{ um.web = await webLookup(text); c.messages.pop(); persist(); renderChat(); await stream(c); }
+    catch(e){ toast('Web search failed: ' + e.message, false); }
+  }
 }
+const CANT_WEB = /\b(can(no|')?t|unable to|don'?t have (the ability|access)|do not have (the ability|access)|not able to)\b[^.]{0,60}\b(browse|search|access|look\s*up|check)\b[^.]{0,40}\b(internet|web|online|real[- ]time|current|live|up[- ]to[- ]date)|knowledge cut-?off|as of my (last|latest) (update|training)/i;
 
 /* ---- live web search through the relay (Reddit, Wikipedia, Hacker News, DuckDuckGo - no proxies) ----
    Runs by itself, for any model, when a message plainly asks for a search. */
-const WANTS_WEB = /\b(search|google|look\s*up|look\s+it\s+up|find\s+(me\s+)?(info|out|articles|posts|sources)|on\s+reddit|reddit|r\/[a-z0-9_]{2,}|latest|news|today'?s|right\s+now|current(ly)?|this\s+(week|month|year)|price\s+of|who\s+won|weather|browse|on\s+the\s+(web|internet))\b/i;
+const WANTS_WEB = /\b(search|google|look\s*(it\s+|this\s+|that\s+)?up|find\s+(me\s+)?(info|out|articles|posts|sources|links?)|on\s+reddit|reddit|r\/[a-z0-9_]{2,}|latest|newest|recent(ly)?|news|today'?s?|tonight|yesterday|right\s+now|current(ly)?|still\s+(alive|open|around|available|a\s+thing)|this\s+(week|month|year)|20(2[5-9]|3\d)|price\s+of|how\s+much\s+(is|are|does)|stock|score|who\s+(won|is\s+the|are\s+the)|release\s+date|came\s+out|weather|forecast|browse|online|on\s+the\s+(web|internet)|check\s+(online|the\s+web)|source|link\s+to)\b/i;
 // one-time, per-model caution before sending to a model that an outside party can read
 function warnIfLogged(){
   const m = activeModel(), pv = modelPrivacy(m);
@@ -1845,7 +1854,7 @@ async function stream(c, depth){
     : lanM
     ? { model: lanM[1], messages:msgs, stream:true, temperature:Number(settings.temp) }
     : relay
-    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: OWNER ? 16000 : 8000, ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
+    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: OWNER ? 32000 : 8000, ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
     : cloud
     ? { model, messages:msgs, stream:true, temperature:Number(settings.temp), usage:{include:true} }
     : { model, messages:msgs, stream:true, options:{ temperature:Number(settings.temp) } };
@@ -1863,24 +1872,36 @@ async function stream(c, depth){
   }
 
   aborter = new AbortController();
-  let acc = '', think = '', lastPaint = 0, meta = {};
+  let acc = '', think = '', lastPaint = 0, meta = {}, finish = '';
   const t0 = performance.now();
 
-  // Kaggle models load into the GPU before the first token. Instead of an endless dots loop,
-  // show a plain "starting <model>…" status with elapsed seconds until the reply begins.
-  let gotByte = false, warmTimer = null; const tWarm = Date.now();
-  const warmLabel = kag ? (SELF_NAMES[kagId] || kagId) : '';
+  // Until the first words arrive, show what's happening (with seconds) instead of an endless dots loop.
+  // Kaggle models are loading into the GPU; other models may be thinking first or busy.
+  let gotByte = false, warmTimer = null, waking = false, tWarm = Date.now();
+  const warmLabel = kag ? (SELF_NAMES[kagId] || kagId) : (OWNER && relay && settings.orModel && settings.orModel !== 'base') ? String(settings.orModel).replace(/^self:/, '').split('/').pop() : 'UNISON';
   const warmTick = ()=>{
     if(gotByte || !mc.isConnected){ return; }
-    const s = Math.round((Date.now() - tWarm) / 1000);
-    const stage = s < 15 ? 'getting your GPU ready…'
-                : s < 75 ? 'loading the model — the first reply after a wake takes a minute or two…'
-                : 'still loading — the biggest models (Ripple, Qwen) can take several minutes…';
-    mc.innerHTML = '<span class="wake">starting ' + esc(warmLabel) + ' on your Kaggle GPU · ' + stage + ' · ' + s + 's</span><span class="caret"></span>';
+    if(!waking){
+      const s = Math.round((Date.now() - tWarm) / 1000);
+      let txt;
+      if(kag){
+        txt = 'starting ' + esc(warmLabel) + ' on your Kaggle GPU · ' + (s < 15 ? 'getting your GPU ready…'
+            : s < 75 ? 'loading the model — the first reply after a wake takes a minute or two…'
+            : 'still loading — the biggest models (Ripple, Qwen) can take several minutes…');
+      }else if(think){
+        txt = esc(warmLabel) + ' is thinking it through before answering…';
+      }else{
+        txt = s < 3 ? 'sending to ' + esc(warmLabel) + '…'
+            : s < 20 ? esc(warmLabel) + ' is working on it…'
+            : s < 60 ? esc(warmLabel) + ' is busy — still waiting for the first words…'
+            : 'still waiting — free models can queue when lots of people use them. Tap Stop to cancel.';
+      }
+      mc.innerHTML = '<span class="wake">' + txt + ' · ' + s + 's</span><span class="caret"></span>';
+    }
     warmTimer = setTimeout(warmTick, 1000);
   };
   const warmStop = ()=>{ gotByte = true; if(warmTimer){ clearTimeout(warmTimer); warmTimer = null; } };
-  if(kag) warmTimer = setTimeout(warmTick, 2000);
+  warmTimer = setTimeout(warmTick, kag ? 2000 : 700);
 
   const paint = ts=>{
     // redraw less often as the reply grows: re-reading a long reply many times a second froze some phones
@@ -1894,8 +1915,11 @@ async function stream(c, depth){
     if(cloud){
       const d = j.choices?.[0]?.delta?.content;
       if(d) acc += d;
-      const r = j.choices?.[0]?.delta?.reasoning_content;
+      const dl = j.choices?.[0]?.delta || {};
+      const r = dl.reasoning_content || dl.reasoning;
       if(r) think += r;
+      const fr = j.choices?.[0]?.finish_reason;
+      if(fr) finish = fr;
       if(j.usage){
         meta = {
           eval_count: j.usage.completion_tokens,
@@ -1908,7 +1932,14 @@ async function stream(c, depth){
     }
   };
 
+  // Auto-continue: when a reply is cut off by the length limit, ask for the rest and keep
+  // filling the same bubble (up to 6 more parts), so long files and projects finish by themselves.
+  const CONT = 'Continue exactly where your last message stopped, mid-sentence or mid-code if needed. Do not repeat anything or start over, and do not add an intro.';
+  const firstMsgs = body.messages;
   try{
+   for(let pass = 0; ; pass++){
+    finish = '';
+    if(pass > 0) body.messages = firstMsgs.concat([{ role:'assistant', content:acc }, { role:'user', content:CONT }]);
     let res;
     const tWake = Date.now();
     for(;;){
@@ -1917,12 +1948,16 @@ async function stream(c, depth){
       const jw = await res.json().catch(()=> ({}));
       const mins = Math.round((Date.now() - tWake) / 60e3);
       if(mins > 55) throw new Error('your GPU took too long to wake up - try again in a minute');
+      if(pass > 0) break;
       const nm = String(jw.model || model).replace(/^self:/, '');
+      waking = true;
       mc.innerHTML = '<span class="wake">waking up ' + esc(nm) + ' on your GPU · ' + (mins < 9 ? 'about ' + Math.max(1, 8 - mins) + ' min' : 'first start builds its engine once, up to ~30 min') + '</span><span class="caret"></span>';
       await new Promise((ok, no)=>{ const t = setTimeout(ok, Math.min(Math.max(Number(jw.retry) || 15, 5), 30) * 1000);
         aborter.signal.addEventListener('abort', ()=>{ clearTimeout(t); no(new DOMException('stopped', 'AbortError')); }, { once:true }); });
     }
+    if(waking){ waking = false; tWarm = Date.now(); }
     if(!res.ok){
+      if(pass > 0) break;   // the first part arrived; keep it rather than failing the whole reply
       let detail = 'HTTP ' + res.status;
       try{
         const j = await res.json();
@@ -1951,10 +1986,17 @@ async function stream(c, depth){
         }
         let j; try{ j = JSON.parse(line); }catch(e){ continue; }
         onPayload(j);
-        if(!gotByte && (acc || think)) warmStop();
+        if(!gotByte && acc) warmStop();
         paint(performance.now());
       }
     }
+    if(finish === 'length' && acc && pass < 6){
+      mc.innerHTML = md(acc) + '<span class="wake">continuing (part ' + (pass + 2) + ')…</span><span class="caret"></span>';
+      scrollBottom();
+      continue;
+    }
+    break;
+   }
     warmStop();
     if(!acc && think) acc = think;
     if(!meta.eval_count && acc){
@@ -2253,8 +2295,11 @@ function autoGrow(){
   ta.style.height = Math.min(ta.scrollHeight, 180) + 'px';
 }
 ta.addEventListener('input', autoGrow);
+const TOUCH_KB = matchMedia('(pointer:coarse)').matches || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+ta.setAttribute('enterkeyhint', TOUCH_KB ? 'enter' : 'send');
 ta.addEventListener('keydown', e=>{
-  if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); send(); }
+  // Phones and tablets: Return always makes a new line; only the Send button sends. Computers: Enter sends, Shift+Enter = new line.
+  if(e.key==='Enter' && !e.shiftKey && !e.isComposing && !TOUCH_KB){ e.preventDefault(); send(); }
 });
 $('#send').addEventListener('click', send);
 
@@ -2788,7 +2833,7 @@ function stripFence(t, path){
 const LANG = { js:'js', mjs:'js', cjs:'js', jsx:'jsx', ts:'ts', tsx:'tsx', py:'python', html:'html', htm:'html', css:'css', scss:'scss', json:'json', md:'md', sh:'bash', yml:'yaml', yaml:'yaml', toml:'toml', lua:'lua', luau:'lua', rb:'ruby', go:'go', rs:'rust', java:'java', kt:'kotlin', swift:'swift', php:'php', sql:'sql', xml:'xml', svg:'xml', txt:'text', env:'bash', c:'c', cpp:'cpp', cs:'csharp' };
 const commentFor = p=> /\.(html?|xml|svg|vue|svelte|md)$/i.test(p) ? '<!-- ' + p + ' -->' : /\.(py|sh|rb|ya?ml|toml|env|txt|gitignore|dockerfile|r|pl)$|(^|\/)(Dockerfile|Makefile|\.env.*)$/i.test(p) ? '# ' + p : /\.(css|scss|less)$/i.test(p) ? '/* ' + p + ' */' : /\.(lua|luau|sql)$/i.test(p) ? '-- ' + p : /\.json$/i.test(p) ? null : '// ' + p;
 async function buildProject(c, request){
-  const maxFiles = OWNER ? 60 : 16, maxTok = OWNER ? 16000 : 8000;
+  const maxFiles = OWNER ? 60 : 16, maxTok = OWNER ? 32000 : 8000;
   building = { stop:false, ctl: new AbortController() };
   setBusy(true);
   const msg = { role:'assistant', content:'', building:true, note:'planning the project…', t:Date.now(), model: activeModel() };

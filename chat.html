@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261207-1925';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261207-1930';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -2877,12 +2877,14 @@ async function buildProject(c, request){
   const maxFiles = OWNER ? 60 : 16, maxTok = 32000;
   building = { stop:false, ctl: new AbortController() };
   setBusy(true);
-  const msg = { role:'assistant', content:'', building:true, note: OWNER ? 'planning the project…' : 'UNISON is thinking…', t:Date.now(), model: activeModel() };
+  const msg = { role:'assistant', content:'', building:true, note:'planning the project…', t:Date.now(), model: activeModel() };
   c.messages.push(msg); renderChat();
   let noteBase = 'planning the project…';
   const note = (t, tick)=>{
-    if(tick === true) t = OWNER ? noteBase + ' · ' + t + 's' : 'UNISON is thinking…';
-    else { noteBase = t; if(!OWNER) t = 'UNISON is thinking…'; }
+    // everyone sees the real step and a seconds counter (it never names the model)
+    if(tick === true) t = noteBase + ' · ' + t + 's';
+    else if(t === 'UNISON is thinking…') t = noteBase;   // a busy wait keeps showing the current step
+    else noteBase = t;
     msg.note = t; const el = [...document.querySelectorAll('.msg.ai .bubble')].pop(); if(el){ let n = el.querySelector('.buildnote'); if(!n){ n = document.createElement('div'); n.className = 'buildnote'; el.prepend(n); } n.textContent = '⚙ ' + t; } };
   const files = new Map();
   try{

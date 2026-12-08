@@ -152,7 +152,7 @@
     </div>
     <div class="ask">
       <input type="text" id="ask" placeholder="Tell UNISON what to change: make the header green, add a contact form…" spellcheck="false">
-      <select id="brain" title="Brain for edits"><option value="">main brain</option><option value="race:abl">auto-race</option></select>
+      <select id="brain" title="Brain for edits"><option value="">Super VL (main brain)</option><option value="race:abl">auto-race</option></select>
       <button class="btn primary" id="askBtn">Apply</button>
     </div>
     <div class="grp">
@@ -1010,7 +1010,7 @@ $("askBtn").onclick = async () => {
     { role: "user", content: "Current page:\n```html\n" + code.value + "\n```\n\nChange to make: " + ask },
   ];
   try {
-    const r = await relay("/chat", { messages, temperature: 0.3, max_tokens: 16000, ...($("brain").value ? { model: $("brain").value } : {}) });
+    const r = await relay("/chat", { messages, temperature: 0.3, max_tokens: 32000, ...($("brain").value ? { model: $("brain").value } : {}) });
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "", out = "";
     for (;;) {
       const { value, done } = await reader.read(); if (done) break;
@@ -1098,13 +1098,13 @@ async function aiAnalyze() {
       { role: "system", content: "You are a web-archiving expert helping someone make a WORKING OFFLINE copy of a site they can already open. For each page decide how it should be captured: a static snapshot is enough / they must click around so scripts load its content (say what to click) / it needs particular data files. Then give a tight plan and call out what can't be archived and why. Plain text, short sections, no fluff." + NO_BYPASS },
       { role: "user", content: `Site: ${SITE.host}\nCaptured ${pages.length} page(s); files: ${JSON.stringify(byType)}\n\nPages:\n${pages.slice(0, 50).map(pageFacts).join("\n")}\n\nFiles that failed to capture:\n${failed}\n\nErrors/warnings in the log:\n${errs}\n\nGive me: (1) pages fully captured and good offline, (2) pages that need me to click around first + exactly what to click, (3) what's missing and whether it matters offline, (4) what can't be archived and why. End with the single best next step.` },
     ];
-    const out = await askModel(messages, 3500, (t) => { if (!aiStop) $("pBody").innerHTML = "<pre style='white-space:pre-wrap;margin:0'>" + esc2(t) + "</pre>"; });
+    const out = await askModel(messages, 32000, (t) => { if (!aiStop) $("pBody").innerHTML = "<pre style='white-space:pre-wrap;margin:0'>" + esc2(t) + "</pre>"; });
     $("pBody").innerHTML = "<pre style='white-space:pre-wrap;margin:0'>" + esc2(out) + "</pre><p style='margin-top:12px'><button class='btn' id='aiFixGo2'>Auto-fix these pages for offline</button></p>";
     $("aiFixGo2").onclick = aiFixOffline; log("ok", "AI analyzed the capture");
   } catch (e) {
     const dead = /unavailable|no endpoint|not found|404|for free/i.test(e.message || "");
     $("pBody").innerHTML = "<p class='le error'>Analysis failed: " + esc2(e.message)
-      + (dead ? "<br><br>The free cloud model looks pulled by OpenRouter right now. Deploy the latest worker.js (it fails over to the same model on Featherless automatically), or pick a connected GPU model as the brain above." : "") + "</p>";
+      + (dead ? "<br><br>Super VL didn't answer just now (OpenRouter's free limit is 20 requests a minute, 1000 a day, shared by everyone). Wait a minute and try again." : "") + "</p>";
   }
   finally { aiBusy = false; aiTools(); }
 }
@@ -1135,7 +1135,7 @@ async function aiFixOffline() {
       { role: "user", content: "Files captured and available offline:\n" + captured.slice(0, 200).join("\n") + "\n\nProblems seen on this page:\n" + (problems.join("\n") || a.notes.join("; ") || "app-style page whose content is built by scripts") + "\n\nThe page (" + r.path + "):\n```html\n" + r.text + "\n```" },
     ];
     try {
-      const out = await askModel(messages, 16000);
+      const out = await askModel(messages, 32000);
       const m = out.match(/```(?:html)?\s*\n([\s\S]*?)```/i); const html = (m ? m[1] : out).trim();
       if (/<html|<!doctype|<body|<div|<main/i.test(html) && html.length > 30) { r.text = html; r.edited = true; save(r); fixed++; lines.push("fixed: " + r.path); if (r.key === CUR) showPage(CUR); }
       else lines.push("skipped (no valid HTML returned): " + r.path);

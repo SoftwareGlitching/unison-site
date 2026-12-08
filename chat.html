@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261207-1850';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261207-1855';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1861,7 +1861,7 @@ async function stream(c, depth){
     : lanM
     ? { model: lanM[1], messages:msgs, stream:true, temperature:Number(settings.temp) }
     : relay
-    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: OWNER ? 32000 : 8000, ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
+    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: 32000, ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
     : cloud
     ? { model, messages:msgs, stream:true, temperature:Number(settings.temp), usage:{include:true} }
     : { model, messages:msgs, stream:true, options:{ temperature:Number(settings.temp) } };
@@ -2840,7 +2840,7 @@ function stripFence(t, path){
 const LANG = { js:'js', mjs:'js', cjs:'js', jsx:'jsx', ts:'ts', tsx:'tsx', py:'python', html:'html', htm:'html', css:'css', scss:'scss', json:'json', md:'md', sh:'bash', yml:'yaml', yaml:'yaml', toml:'toml', lua:'lua', luau:'lua', rb:'ruby', go:'go', rs:'rust', java:'java', kt:'kotlin', swift:'swift', php:'php', sql:'sql', xml:'xml', svg:'xml', txt:'text', env:'bash', c:'c', cpp:'cpp', cs:'csharp' };
 const commentFor = p=> /\.(html?|xml|svg|vue|svelte|md)$/i.test(p) ? '<!-- ' + p + ' -->' : /\.(py|sh|rb|ya?ml|toml|env|txt|gitignore|dockerfile|r|pl)$|(^|\/)(Dockerfile|Makefile|\.env.*)$/i.test(p) ? '# ' + p : /\.(css|scss|less)$/i.test(p) ? '/* ' + p + ' */' : /\.(lua|luau|sql)$/i.test(p) ? '-- ' + p : /\.json$/i.test(p) ? null : '// ' + p;
 async function buildProject(c, request){
-  const maxFiles = OWNER ? 60 : 16, maxTok = OWNER ? 32000 : 8000;
+  const maxFiles = OWNER ? 60 : 16, maxTok = 32000;
   building = { stop:false, ctl: new AbortController() };
   setBusy(true);
   const msg = { role:'assistant', content:'', building:true, note:'planning the project…', t:Date.now(), model: activeModel() };

@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261207-1840';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261207-1850';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1879,7 +1879,7 @@ async function stream(c, depth){
   }
 
   aborter = new AbortController();
-  let acc = '', think = '', lastPaint = 0, meta = {}, finish = '';
+  let acc = '', think = '', thinking = false, lastPaint = 0, meta = {}, finish = '';
   const t0 = performance.now();
 
   // Until the first words arrive, show what's happening (with seconds) instead of an endless dots loop.
@@ -1895,13 +1895,12 @@ async function stream(c, depth){
         txt = 'starting ' + esc(warmLabel) + ' on your Kaggle GPU · ' + (s < 15 ? 'getting your GPU ready…'
             : s < 75 ? 'loading the model — the first reply after a wake takes a minute or two…'
             : 'still loading — the biggest models (Ripple, Qwen) can take several minutes…');
-      }else if(think){
+      }else if(think || thinking){
         txt = esc(warmLabel) + ' is thinking it through before answering…';
       }else{
         txt = s < 3 ? 'sending to ' + esc(warmLabel) + '…'
-            : s < 20 ? esc(warmLabel) + ' is working on it…'
-            : s < 60 ? esc(warmLabel) + ' is busy — still waiting for the first words…'
-            : 'still waiting — free models can queue when lots of people use them. Tap Stop to cancel.';
+            : s < 45 ? esc(warmLabel) + ' is working on it…'
+            : esc(warmLabel) + ' is still working on it…';
       }
       mc.innerHTML = '<span class="wake">' + txt + ' · ' + s + 's</span><span class="caret"></span>';
     }
@@ -1925,6 +1924,7 @@ async function stream(c, depth){
       const dl = j.choices?.[0]?.delta || {};
       const r = dl.reasoning_content || dl.reasoning;
       if(r) think += r;
+      if(dl.thinking) thinking = true;   // members: the model is thinking (its text is hidden)
       const fr = j.choices?.[0]?.finish_reason;
       if(fr) finish = fr;
       if(j.usage){

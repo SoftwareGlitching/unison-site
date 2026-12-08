@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261207-2210';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261207-2240';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -2827,13 +2827,13 @@ function wantsBuild(text){
   if(typeof PROJ !== 'undefined' && PROJ) return false;          // a project folder is open: requests edit those files instead
   return BUILD_RX.test(text) && !/\b(fix|change|update|edit|add|remove|rename|explain|debug|review|why)\b/i.test(text.slice(0, 30));
 }
-async function callModel(messages, maxTokens, onTick, onText){
+async function callModel(messages, maxTokens, onTick, onText, effort){
   const kagId = OWNER && /^kag:/.test(activeModel() || '') ? activeModel().slice(4) : '';
   const kag = kagId ? selfHosts()[kagId] : null;
   if(!kag && !(isCloud() && LICENSE && LICENSE.key)) throw new Error('The project builder needs UNISON Cloud (or your own GPU session).');
   const url = kag ? kag.u + '/v1/chat/completions' : SITE_CFG.cloud.replace(/\/+$/, '') + '/chat';
   const body = kag ? { model:'unison', messages, stream:true, temperature:0.2, max_tokens:maxTokens, chat_template_kwargs:{ enable_thinking:false } }
-                   : { messages, temperature:0.2, max_tokens:maxTokens, ...(OWNER && settings.orModel && settings.orModel !== 'base' ? { model:settings.orModel } : {}) };
+                   : { messages, temperature:0.2, max_tokens:maxTokens, reasoning_effort: effort || 'low', ...(OWNER && settings.orModel && settings.orModel !== 'base' ? { model:settings.orModel } : {}) };
   const headers = { 'Content-Type':'application/json', Authorization:'Bearer ' + (kag ? kag.k : LICENSE.key) };
   let stalls = 0;
   for(let wait = 0; ; wait++){
@@ -2842,10 +2842,10 @@ async function callModel(messages, maxTokens, onTick, onText){
     // free host), that try is dropped and sent again (3 tries), instead of sitting on "planning…" forever.
     const ctl = new AbortController(), outer = building && building.ctl.signal;
     if(outer){ if(outer.aborted) throw new Error('stopped'); outer.addEventListener('abort', ()=> ctl.abort(), { once:true }); }
-    let lastByte = Date.now(), stalled = false; const t0 = Date.now();
+    let lastByte = Date.now(), stalled = false, thinkN = 0, gotText = false; const t0 = Date.now();
     const dog = setInterval(()=>{
       const secs = Math.round((Date.now() - t0) / 1000);
-      if(onTick) onTick(secs, true);
+      if(onTick) onTick(secs + 's' + (thinkN && !gotText ? ' · thinking' : ''), true);
       if(Date.now() - lastByte > 120000){ stalled = true; ctl.abort(); }
     }, 1000);
     let r;
@@ -2864,7 +2864,9 @@ async function callModel(messages, maxTokens, onTick, onText){
       for(const ln of lines){
         const t = ln.trim(); if(!t.startsWith('data:')) continue; const d = t.slice(5).trim(); if(d === '[DONE]') continue;
         try{ const j = JSON.parse(d); const ch = j.choices && j.choices[0]; if(!ch) continue;
-          if(ch.delta){ text += ch.delta.content || ''; think += ch.delta.reasoning_content || ch.delta.reasoning || ''; if(onText && ch.delta.content) onText(text); }
+          if(ch.delta){ text += ch.delta.content || ''; think += ch.delta.reasoning_content || ch.delta.reasoning || '';
+            if(ch.delta.thinking || ch.delta.reasoning || ch.delta.reasoning_content) thinkN++; if(ch.delta.content) gotText = true;
+            if(onText && ch.delta.content) onText(text); }
           if(ch.finish_reason) finish = ch.finish_reason;
           if(j.error) throw new Error(j.error.message || 'model error'); }catch(e){ if(/model error|error/i.test(e.message) && !/JSON/.test(e.message)) throw e; }
       }
@@ -2911,7 +2913,7 @@ async function buildProject(c, request){
   const showBuild = ()=>{ if(!liveTimer) liveTimer = setTimeout(paintBuild, Math.min(350 + ((msg.content || '').length + live.length) / 40, 1500)); };   // slower redraws as it grows, so phones don't freeze
   const note = (t, tick)=>{
     // everyone sees the real step and a seconds counter (it never names the model)
-    if(tick === true) t = noteBase + ' · ' + t + 's';
+    if(tick === true) t = noteBase + ' · ' + t;
     else if(t === 'UNISON is thinking…') t = noteBase;   // a busy wait keeps showing the current step
     else noteBase = t;
     msg.note = t; const el = [...document.querySelectorAll('.msg.ai .bubble .mc')].pop(); if(el){ let n = el.querySelector('.buildnote'); if(!n){ n = document.createElement('div'); n.className = 'buildnote'; el.appendChild(n); } n.textContent = '⚙ ' + t; } };
@@ -2922,7 +2924,7 @@ async function buildProject(c, request){
     for(let i = 0; i < 2 && !plan; i++){
       const r = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
         'Plan this project and reply with ONLY a JSON object, no other text:\n{"name":"short-folder-name","summary":"2-3 sentences","stack":"languages/frameworks","files":[{"path":"relative/path.ext","purpose":"what it contains"}],"run":"exact steps to run it"}\n' +
-        'Include EVERY file needed for it to run (entry points, components, styles, config such as package.json or requirements.txt, assets written as code like SVG) plus README.md. At most ' + maxFiles + ' files. Prefer fewer, fuller files.\n\nRequest: ' + request }], maxTok, note);
+        'Include EVERY file needed for it to run (entry points, components, styles, config such as package.json or requirements.txt, assets written as code like SVG) plus README.md. At most ' + maxFiles + ' files. Prefer fewer, fuller files.\n\nRequest: ' + request }], 16000, note, null, 'medium');
       plan = extractJSON(r.text);
       if(plan && Array.isArray(plan.files)) plan.files = plan.files.map(f=> ({ path: cleanPath(f.path || ''), purpose: String(f.purpose || '').slice(0, 300) })).filter(f=> f.path).slice(0, maxFiles);
       if(!plan || !plan.files || !plan.files.length) plan = null;

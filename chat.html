@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261207-2200';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261207-2210';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1816,7 +1816,7 @@ async function stream(c, depth){
   icons();
   const mc = wrap.querySelector('.mc');
   const statsEl = wrap.querySelector('.stats');
-  mc.innerHTML = '<span class="caret"></span>';
+  mc.innerHTML = '<span class="wake">' + (OWNER ? 'sending…' : 'UNISON is thinking…') + '</span><span class="caret"></span>';   // a status from the first moment, never bare dots
   sticky = true; scrollBottom();
 
   /* build API messages — convert photo attachments into each backend's
@@ -1890,7 +1890,8 @@ async function stream(c, depth){
   // If the chat was redrawn mid-reply (another message sent, a toast, a sync), put this reply's bubble back
   // instead of losing it, as long as this chat is still the one on screen.
   const reattach = ()=>{ if(!wrap.isConnected && currentId === c.id){ $('#chatinner').appendChild(wrap); } return wrap.isConnected; };
-  const warmTick = ()=>{
+  const warmTick = ()=>{ try{ warmTick1(); }catch(e){ if(!gotByte) warmTimer = setTimeout(warmTick, 1000); } };
+  const warmTick1 = ()=>{
     if(gotByte || !reattach()){ if(!gotByte && !wrap.isConnected) warmTimer = setTimeout(warmTick, 1000); return; }
     if(!waking){
       const s = Math.round((Date.now() - tWarm) / 1000);
@@ -1949,6 +1950,7 @@ async function stream(c, depth){
   // filling the same bubble (up to 6 more parts), so long files and projects finish by themselves.
   const CONT = 'Continue exactly where your last message stopped, mid-sentence or mid-code if needed. Do not repeat anything or start over, and do not add an intro.';
   const firstMsgs = body.messages;
+  let stallTries = 0;
   try{
    for(let pass = 0; ; pass++){
     finish = '';
@@ -1993,9 +1995,14 @@ async function stream(c, depth){
     }
     const reader = res.body.getReader();
     const dec = new TextDecoder();
-    let buf = '';
+    let buf = '', stalled = false;
     while(true){
-      const {done, value} = await reader.read();
+      // Never hang forever: if nothing at all arrives for 150 seconds, drop this try (it's re-sent below).
+      let tm, rr;
+      try{ rr = await Promise.race([reader.read(), new Promise((_, no)=>{ tm = setTimeout(()=> no(new Error('__stall')), 150000); })]); }
+      catch(e){ if(e.message !== '__stall') throw e; stalled = true; try{ reader.cancel(); }catch(_){} break; }
+      finally{ clearTimeout(tm); }
+      const {done, value} = rr;
       if(done) break;
       buf += dec.decode(value, {stream:true});
       let nl;
@@ -2011,6 +2018,12 @@ async function stream(c, depth){
         if(!gotByte && acc) warmStop();
         paint(performance.now());
       }
+    }
+    if(stalled){
+      if(!acc && stallTries++ < 2){ pass--; continue; }        // nothing came back at all: send it again
+      if(!acc) throw new Error('UNISON stopped responding. Please try again.');
+      // part of the reply arrived and then it went quiet: keep what came, and ask for the rest below
+      finish = 'length';
     }
     if(finish === 'length' && acc && pass < 6){
       mc.innerHTML = md(acc) + '<span class="wake">' + (OWNER ? 'continuing (part ' + (pass + 2) + ')…' : 'UNISON is thinking…') + '</span><span class="caret"></span>';

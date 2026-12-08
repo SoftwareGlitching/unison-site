@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261207-1950';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261207-2200';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1887,8 +1887,11 @@ async function stream(c, depth){
   // Kaggle models are loading into the GPU; other models may be thinking first or busy.
   let gotByte = false, warmTimer = null, waking = false, tWarm = Date.now();
   const warmLabel = kag ? (SELF_NAMES[kagId] || kagId) : (OWNER && relay && settings.orModel && settings.orModel !== 'base') ? String(settings.orModel).replace(/^self:/, '').split('/').pop() : 'UNISON';
+  // If the chat was redrawn mid-reply (another message sent, a toast, a sync), put this reply's bubble back
+  // instead of losing it, as long as this chat is still the one on screen.
+  const reattach = ()=>{ if(!wrap.isConnected && currentId === c.id){ $('#chatinner').appendChild(wrap); } return wrap.isConnected; };
   const warmTick = ()=>{
-    if(gotByte || !mc.isConnected){ return; }
+    if(gotByte || !reattach()){ if(!gotByte && !wrap.isConnected) warmTimer = setTimeout(warmTick, 1000); return; }
     if(!waking){
       const s = Math.round((Date.now() - tWarm) / 1000);
       let txt;
@@ -1915,7 +1918,7 @@ async function stream(c, depth){
   const paint = ts=>{
     // redraw less often as the reply grows: re-reading a long reply many times a second froze some phones
     if(ts - lastPaint < Math.min(140 + acc.length / 25, 700)) return;
-    lastPaint = ts;
+    lastPaint = ts; reattach();
     mc.innerHTML = md(acc) + '<span class="caret"></span>';
     scrollBottom();
   };
@@ -2803,7 +2806,7 @@ document.addEventListener('click', e=>{ const t = e.target.closest('[data-proj]'
    a coding agent: 1) plan every file, 2) write each file separately (auto-continuing a file that gets cut off),
    3) check nothing referenced is missing, 4) zip it. It uses a plain engineering prompt (not the chat persona),
    which safety-tuned models like Nemotron follow without refusing. */
-const BUILD_RX = /\b(build|create|make|code|write|generate|develop|scaffold)\s+(?:me\s+|us\s+)?(?:a|an|my|full|complete|whole|new|simple|basic|working|entire|fully)\s+(?:(?!about\b|of\b|on\b|to\b|in\b|for\b)[\w'-]+\s+){0,4}(project|app|application|website|web ?site|site|game|tool|extension|bot|api|backend|dashboard|program|clone|landing page|saas|plugin|mod|web ?app)s?(?=\s+(?:that|which|with|for|like|using|in|where|to|called|named|so|and|from|on|of)\b|\s*[.,!?:;]|\s*$)/i;
+const BUILD_RX = /\b(build|create|make|code|write|generate|develop|scaffold)\s+(?:me\s+|us\s+)?(?:a|an|my|full|complete|whole|new|simple|basic|working|entire|fully)\s+(?:(?!about\b|of\b|on\b|to\b|in\b|for\b)[\w'-]+\s+){0,8}(project|app|application|website|web ?site|site|game|tool|extension|bot|api|backend|dashboard|program|clone|landing page|saas|plugin|mod|web ?app|shooter|platformer|rpg|mmo|runner|racer|racing game|simulator|sim|roguelike|tower defense|puzzle|fps|io game|store|shop|portfolio|blog|e-?commerce)s?(?=\s+(?:that|which|with|for|like|using|in|where|to|called|named|so|and|from|on|of)\b|\s*[.,!?:;]|\s*$)/i;
 let building = null;
 function wantsBuild(text){
   if(/^\/chat\b/i.test(text)) return false;

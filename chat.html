@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261208-1440';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261208-1510';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1990,7 +1990,7 @@ async function stream(c, depth){
       if(!(relay && OWNER && res.status === 202)) break;
       const jw = await res.json().catch(()=> ({}));
       const mins = Math.round((Date.now() - tWake) / 60e3);
-      if(mins > 55) throw new Error('your GPU took too long to wake up - try again in a minute');
+      if(mins > 80) throw new Error('your GPU took too long to wake up - try again in a minute');
       if(pass > 0) break;
       const nm = String(jw.model || model).replace(/^self:/, '');
       waking = true;

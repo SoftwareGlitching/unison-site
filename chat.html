@@ -1748,6 +1748,7 @@ const CANT_WEB = /\b(can(no|')?t|unable to|don'?t have (the ability|access)|do n
 const WANTS_WEB = /\b(search|google|look\s*(it\s+|this\s+|that\s+)?up|find\s+(me\s+)?(info|out|articles|posts|sources|links?)|on\s+reddit|reddit|r\/[a-z0-9_]{2,}|latest|newest|recent(ly)?|news|today'?s?|tonight|yesterday|right\s+now|current(ly)?|still\s+(alive|open|around|available|a\s+thing)|this\s+(week|month|year)|20(2[5-9]|3\d)|price\s+of|how\s+much\s+(is|are|does)|stock|score|who\s+(won|is\s+the|are\s+the)|release\s+date|came\s+out|weather|forecast|browse|online|on\s+the\s+(web|internet)|check\s+(online|the\s+web)|source|link\s+to)\b/i;
 // one-time, per-model caution before sending to a model that an outside party can read
 function warnIfLogged(){
+  if(!OWNER) return;   // owner only: members never see provider or logging notices
   const m = activeModel(), pv = modelPrivacy(m);
   if(pv === 'private') return;
   const ack = store.get('priv_ack', {}); if(ack[m]) return;

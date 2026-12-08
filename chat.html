@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261207-2240';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261207-2358';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -2300,7 +2300,10 @@ function syncModelUI(){
     if(m.size) bits.push((m.size/1e9).toFixed(1)+' GB');
     if(isVision(m.name)) bits.push('👁 vision');
     const pv = modelPrivacy(m.name), pm = pv === 'private' ? '🔒 ' : pv === 'logged' ? '⚠ ' : '';
-    const label = pm + '[' + modelTag(m.name) + '] ' + esc(m.name) + (bits.length? '  ·  ' + esc(bits.join('  ·  ')) : '');
+    // Kaggle models show their real name first ("Qwen3.6 35B-A3B Abliterated"), not the internal id ("self:qwen4-…"),
+    // so they're easy to spot on a phone where long labels get cut off.
+    const shown = /^self:/.test(m.name) ? '⚡ ' + ((typeof GPU_NAMES !== 'undefined' && GPU_NAMES[m.name.slice(5)]) || m.name.slice(5)) : m.name;
+    const label = pm + '[' + modelTag(m.name) + '] ' + esc(shown) + (bits.length? '  ·  ' + esc(bits.join('  ·  ')) : '');
     sel.insertAdjacentHTML('beforeend', `<option value="${esc(m.name)}">${label}</option>`);
     sel2.insertAdjacentHTML('beforeend', `<option value="${esc(m.name)}">${label}</option>`);
   });

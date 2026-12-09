@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261208-2035';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261208-2245';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1357,6 +1357,7 @@ function renderConvs(){
 
 /* ================= chat rendering ================= */
 function renderChat(){
+  refreshBusy();   // send/stop buttons follow the chat on screen
   const inner = $('#chatinner');
   const c = cur();
   inner.innerHTML = '';
@@ -1711,8 +1712,18 @@ function scrollBottom(force){
   if(sticky) chatEl.scrollTop = chatEl.scrollHeight;
 }
 
-function setBusy(on){
+// Each chat runs on its own: one chat can wait for a GPU or build a project while you talk in another chat.
+// BUSY maps a chat id to what's running in it (its stop switch). The send/stop buttons follow the chat on screen.
+const BUSY = new Map();
+function setBusy(on, cid){
+  cid = cid || currentId;
+  if(on) BUSY.set(cid, BUSY.get(cid) || {}); else BUSY.delete(cid);
+  refreshBusy();
+}
+function refreshBusy(){
+  const on = BUSY.has(currentId);
   streaming = on;
+  aborter = on ? (BUSY.get(currentId).aborter || null) : null;
   $('#send').style.display = on? 'none':'flex';
   $('#stopbtn').style.display = on? 'flex':'none';
 }
@@ -1755,7 +1766,10 @@ async function send(){
     try{ um.web = await webLookup(text); persist(); }   // results go in as context, so it never needs to say it can't search
     catch(e){ toast('Web search failed: ' + e.message + ' — answering without it', false); }
   }
-  if(text && wantsBuild(text)){ um.content = text.replace(/^\/build\s*/i, ''); persist(); return buildProject(c, um.content); }
+  if(text && wantsBuild(text)){
+    if(building){ toast('A project is already building in another chat, so this one gets a normal reply. Start the next build when that one finishes.', false); }
+    else { um.content = text.replace(/^\/build\s*/i, ''); persist(); return buildProject(c, um.content); }
+  }
   if(/^\/chat\s/i.test(text)){ um.content = text.replace(/^\/chat\s*/i, ''); persist(); }
   await stream(c);
   // The model said it can't browse? Search for it and answer again, once, with live results.
@@ -1807,7 +1821,7 @@ async function regenerate(idx){
 
 /* depth guards the dead-model auto-retry: at most 3 attempts total. */
 async function stream(c, depth){
-  setBusy(true);
+  setBusy(true, c.id);
   let model = activeModel();
   const lanM = (OWNER && isCloud() && /^lan:/.test(settings.orModel || '')) ? settings.orModel.slice(4).split('|') : null;   // a server on this PC
   const kagId = OWNER && /^kag:/.test(model || '') ? model.slice(4) : '';                // your Kaggle GPU session
@@ -1815,7 +1829,7 @@ async function stream(c, depth){
   if(kagId && !kag){
     c.messages.push({ role:'assistant', content:'Request failed.', err:true, t:Date.now(),
       detail: 'Your Kaggle session for ' + (SELF_NAMES[kagId] || kagId) + " isn't connected any more. Start UNISON-GPU-Host again and paste the new code in Settings → Your GPU." });
-    persist(); setBusy(false); renderChat(); return;
+    persist(); setBusy(false, c.id); renderChat(); return;
   }
   const relay = isCloud() && !lanM && !kag;
   const cloud = isOR() || isCloud() || !!kag;        // all of these speak OpenAI's streaming format
@@ -1837,7 +1851,7 @@ async function stream(c, depth){
   const mc = wrap.querySelector('.mc');
   const statsEl = wrap.querySelector('.stats');
   mc.innerHTML = '<span class="wake">' + (OWNER ? 'sending…' : 'UNISON is thinking…') + '</span><span class="caret"></span>';   // a status from the first moment, never bare dots
-  sticky = true; scrollBottom();
+  sticky = true; (currentId === c.id && scrollBottom());
 
   /* build API messages — convert photo attachments into each backend's
      native multimodal format (Ollama: base64 images array; OpenRouter:
@@ -1899,7 +1913,8 @@ async function stream(c, depth){
     headers['X-Title'] = 'UNISON';
   }
 
-  aborter = new AbortController();
+  const aborter = new AbortController();          // this chat's own stop switch
+  BUSY.set(c.id, { aborter }); refreshBusy();
   let acc = '', think = '', thinking = false, lastPaint = 0, meta = {}, finish = '';
   const t0 = performance.now();
 
@@ -1941,7 +1956,7 @@ async function stream(c, depth){
     if(ts - lastPaint < Math.min(140 + acc.length / 25, 700)) return;
     lastPaint = ts; reattach();
     mc.innerHTML = md(acc) + '<span class="caret"></span>';
-    scrollBottom();
+    (currentId === c.id && scrollBottom());
   };
 
   const onPayload = j=>{
@@ -2057,7 +2072,7 @@ async function stream(c, depth){
     }
     if(finish === 'length' && acc && pass < 6){
       mc.innerHTML = md(acc) + '<span class="wake">' + (OWNER ? 'continuing (part ' + (pass + 2) + ')…' : 'UNISON is thinking…') + '</span><span class="caret"></span>';
-      scrollBottom();
+      (currentId === c.id && scrollBottom());
       continue;
     }
     break;
@@ -2077,7 +2092,7 @@ async function stream(c, depth){
       if(acc) c.messages.push({ role:'assistant', content:acc+' *(stopped)*', model, t:Date.now() });
       persist();
     }else{
-      const c2 = cur();
+      const c2 = c;   // the chat this reply belongs to (you may be looking at another one)
       let hint;
       if(relay){
         hint = /failed to fetch|networkerror|load failed/i.test(err.message)
@@ -2102,7 +2117,7 @@ async function stream(c, depth){
             syncModelUI();
             toast(OWNER? 'Model retired by OpenRouter — retrying on ' + settings.orModel : 'Reconnecting UNISON…', false);
             wrap.remove();
-            aborter = null; setBusy(false);
+            setBusy(false, c.id);
             return await stream(c, (depth||0) + 1);
           }
           hint = alive.length
@@ -2130,9 +2145,8 @@ async function stream(c, depth){
     }
   }
   statsEl && (statsEl.textContent = '');
-  aborter = null;
-  setBusy(false);
-  renderChat();
+  setBusy(false, c.id);
+  if(currentId === c.id) renderChat(); else { renderConvs(); toast('Reply ready in “' + (c.title || 'another chat') + '”', true); }
   if(PROJ_AGAIN.get(c)){ PROJ_AGAIN.delete(c); return stream(c); }   // the AI asked to read project files: continue
 }
 function rate(meta){
@@ -2141,7 +2155,11 @@ function rate(meta){
   return (meta.est? '~' : '') + meta.eval_count + ' tok · ' + tps.toFixed(1) + ' tok/s';
 }
 
-$('#stopbtn').addEventListener('click', ()=>{ if(building){ building.stop = true; building.ctl.abort(); } if(aborter) aborter.abort(); });
+$('#stopbtn').addEventListener('click', ()=>{
+  const b = BUSY.get(currentId); if(!b) return;
+  if(b.build){ b.build.stop = true; b.build.ctl.abort(); }
+  if(b.aborter) b.aborter.abort();
+});
 
 /* ================= connection ================= */
 async function connect(showToast=true){
@@ -2381,8 +2399,7 @@ $('#imgbtn').addEventListener('click', ()=>{
 
 /* ================= actions ================= */
 $('#newchat').addEventListener('click', ()=>{
-  if(streaming && aborter) aborter.abort();
-  newConv(); closeSidebarMobile(); hideMenu();
+  newConv(); closeSidebarMobile(); hideMenu();   // anything running in the old chat keeps going
 });
 $('#setbtn').addEventListener('click', openSettings);
 $('#setupbtn').addEventListener('click', ()=>{ if(OWNER) openModal('setup'); });
@@ -2929,7 +2946,8 @@ const commentFor = p=> /\.(html?|xml|svg|vue|svelte|md)$/i.test(p) ? '<!-- ' + p
 async function buildProject(c, request){
   const maxFiles = OWNER ? 60 : 16, maxTok = 32000;
   building = { stop:false, ctl: new AbortController() };
-  setBusy(true);
+  const myBuild = building;
+  BUSY.set(c.id, { build: myBuild }); refreshBusy();
   const msg = { role:'assistant', content:'', building:true, note:'planning the project…', t:Date.now(), model: activeModel() };
   c.messages.push(msg); renderChat();
   let noteBase = 'planning the project…';
@@ -2938,6 +2956,7 @@ async function buildProject(c, request){
   let live = '', liveTimer = 0;
   const paintBuild = ()=>{
     liveTimer = 0; if(!msg.building) return;   // finished: the normal view (with the download bar) takes over
+    if(currentId !== c.id) return;              // you're in another chat: this one keeps building quietly
     const el = [...document.querySelectorAll('.msg.ai .bubble .mc')].pop(); if(!el) return;
     el.innerHTML = md((msg.content || '') + live);
     addFileButtons(el); el.querySelectorAll('.zipbar').forEach(z=> z.remove());
@@ -2950,7 +2969,7 @@ async function buildProject(c, request){
     if(tick === true) t = noteBase + ' · ' + t;
     else if(t === 'UNISON is thinking…') t = noteBase;   // a busy wait keeps showing the current step
     else noteBase = t;
-    msg.note = t; const el = [...document.querySelectorAll('.msg.ai .bubble .mc')].pop(); if(el){ let n = el.querySelector('.buildnote'); if(!n){ n = document.createElement('div'); n.className = 'buildnote'; el.appendChild(n); } n.textContent = '⚙ ' + t; } };
+    msg.note = t; const el = currentId === c.id ? [...document.querySelectorAll('.msg.ai .bubble .mc')].pop() : null; if(el){ let n = el.querySelector('.buildnote'); if(!n){ n = document.createElement('div'); n.className = 'buildnote'; el.appendChild(n); } n.textContent = '⚙ ' + t; } };
   const files = new Map();
   try{
     // 1) plan
@@ -3027,15 +3046,15 @@ async function buildProject(c, request){
     }
     msg.content += '\n**Run it:** ' + (plan.run || 'see README.md') + '\n\nAll ' + files.size + ' files are in the zip below.';
     delete msg.building; delete msg.note; msg.buildFiles = files.size; msg.buildName = name;
-    keepBuilt(msg, files); persist(); renderChat();
+    keepBuilt(msg, files); persist(); if(currentId === c.id) renderChat();
     if(typeof PROJ !== 'undefined' && PROJ && OWNER){ for(const [p, t] of files) await projSaveFile(p, new TextEncoder().encode(t)); await projTouchMeta(); toast('Also saved into your project "' + PROJ.name + '" (encrypted)'); }
     saveZip(files, name);
   }catch(e){
     delete msg.building; delete msg.note;
     if(e.message === 'stopped' || e.name === 'AbortError'){ msg.content += '\n\n_Stopped. ' + files.size + ' file(s) were written: the zip below has them._'; if(files.size){ keepBuilt(msg, files); msg.buildName = msg.buildName || 'project'; } }
     else { msg.content += (msg.content ? '\n\n' : '') + 'The project builder stopped: ' + e.message + (files.size ? '. The ' + files.size + ' file(s) written so far are in the zip below.' : ''); msg.err = !files.size; if(files.size) keepBuilt(msg, files); }
-    persist(); renderChat();
-  }finally{ building = null; setBusy(false); }
+    persist(); if(currentId === c.id) renderChat();
+  }finally{ if(building === myBuild) building = null; setBusy(false, c.id); if(currentId !== c.id){ renderConvs(); toast('Project ready in “' + (c.title || 'another chat') + '”', true); } }
 }
 // the exact files (real names, JSON included) stay with the message so its zip is right even after a reload
 function keepBuilt(msg, files){ const o = Object.fromEntries(files); if(JSON.stringify(o).length < 1.5e6) msg.builtFiles = o; }
@@ -3045,7 +3064,7 @@ $('#homebtn').addEventListener('click', ()=>{ closeDrawer(); showMenu(); });
 $('#menu').addEventListener('click', e=>{
   const t = e.target.closest('[data-go]'); if(!t) return;
   const go = t.dataset.go;
-  if(go === 'new'){ hideMenu(); if(streaming && aborter) aborter.abort(); newConv(); }
+  if(go === 'new'){ hideMenu(); newConv(); }
   else if(go === 'resume'){ hideMenu(); const last = convs.find(c=> c.messages.length); if(last){ currentId = last.id; persist(); renderConvs(); renderChat(); } else newConv(); }
   else if(go === 'image'){
     hideMenu(); if(!cur()) newConv(true);

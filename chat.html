@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261208-2015';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261208-2035';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1559,10 +1559,11 @@ async function genImage(prompt, forceModel){
           }
         }
       }else{            // automatic: UNISON Cloud wakes your GPU when it's asleep, then polls the render
-        let job = '';
+        let job = '', firstAsk = true;
         for(;;){
           const r = await bgFetch(SITE_CFG.cloud.replace(/\/+$/,'') + '/image', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + LICENSE.key },
-            body: JSON.stringify(job ? { model: im, job } : { prompt: prompt.trim(), model: im }) });
+            body: JSON.stringify(job ? { model: im, job } : { prompt: prompt.trim(), model: im, ...(firstAsk ? { fresh: true } : {}) }) });
+          firstAsk = false;
           const j = await r.json().catch(()=> ({}));
           if(r.status === 202){
             if(mm() > 50) throw new Error('took too long - try again');
@@ -1976,7 +1977,10 @@ async function stream(c, depth){
     if(pass > 0) body.messages = firstMsgs.concat([{ role:'assistant', content:acc }, { role:'user', content:CONT }]);
     let res;
     const tWake = Date.now();
+    let freshSent = false;
     for(let tries = 0; ; ){
+      // the very first request of this message says so, so an old GPU failure is cleared instead of shown
+      if(pass === 0 && !freshSent && relay){ freshSent = true; res = null; try{ body.fresh = true; }catch(_){} } else if(relay){ try{ delete body.fresh; }catch(_){} }
       // Members never see an error for a busy or hiccuping server: UNISON keeps "thinking" and quietly tries again
       // (about 3 minutes in all). The owner sees the real error straight away.
       const quiet = relay && !OWNER && tries < 25;

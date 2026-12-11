@@ -1,5 +1,4 @@
 {
   "cloud": "https://unison-cloud.unison-cloud.workers.dev",
-  "server": "",
-  "allow_unverified": true
+  "server": ""
 }

@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1440';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1450';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-1440"></script>
+<script src="buildcheck.js?v=20261211-1450"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -138,6 +138,9 @@ svg.lucide{width:15px;height:15px;flex:none}
 #filepv .fpv-bar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12.5px;color:var(--amber)}
 #filepv iframe{flex:1;width:100%;border:0;background:#fff}
 #filepv .fpv-btns{display:flex;gap:4px}
+/* while a project runs full screen, the chat behind it is switched off so the phone has the memory for the project */
+body.pv-open > *:not(#filepv):not(#toast):not(script):not(style){display:none!important}
+#filepv .fpv-lite.on{color:#4da3ff}
 #filepv .fpv-err{display:none;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:#2a0d0d;border-top:1px solid #ff5a5a55;color:#ff8a8a;font:12px var(--mono)}
 #filepv .fpv-err.on{display:flex}
 #filepv .fpv-err span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1352,13 +1355,21 @@ function projectAt(c, idx){
 }
 // Run a project right here: a full-screen, locked-down frame (its own blank origin, so it can't reach UNISON,
 // your key or your chats). Errors it throws show at the bottom with a button that sends them to be fixed.
-function previewProject(files, name){
+// A project that crashed the app last time (iPhone ran out of graphics memory) opens in light mode next time.
+const PV_LIVE = 'unison_pv_live', PV_LITE = 'unison_pv_lite';
+const liteSet = ()=>{ try{ return JSON.parse(localStorage.getItem(PV_LITE) || '[]'); }catch(e){ return []; } };
+(function(){ try{ const live = JSON.parse(localStorage.getItem(PV_LIVE) || 'null'); localStorage.removeItem(PV_LIVE);
+  if(live && Date.now() - live.t < 30 * 60e3){ const l = liteSet(); if(!l.includes(live.name)) l.push(live.name); localStorage.setItem(PV_LITE, JSON.stringify(l.slice(-50)));
+    setTimeout(()=> toast('"' + live.name + '" was too heavy for your phone and closed the app. It will open in light mode next time.', false), 2500); } }catch(e){} })();
+function previewProject(files, name, forceLite){
   const UB = window.UBuild; const tag = 'pv' + Math.random().toString(36).slice(2);
-  const pg = UB && UB.previewPage ? UB.previewPage(files, tag) : null;
+  const key = name || 'project';
+  let lite = forceLite != null ? forceLite : liteSet().includes(key);
+  let pg = UB && UB.previewPage ? UB.previewPage(files, tag, lite) : null;
   if(!pg){ toast('There is no web page in this project to open (it needs an .html file).', false); return; }
   let ov = $('#filepv'); if(ov) ov.remove();
   ov = document.createElement('div'); ov.id = 'filepv';
-  ov.innerHTML = '<div class="fpv-bar"><span class="fpv-n"></span><span class="fpv-btns"><button class="mbtn fpv-r"><i data-lucide="rotate-ccw"></i>restart</button><button class="mbtn fpv-x"><i data-lucide="x"></i>close</button></span></div>' +
+  ov.innerHTML = '<div class="fpv-bar"><span class="fpv-n"></span><span class="fpv-btns"><button class="mbtn fpv-lite" title="Light mode switches off blur and filter effects that can crash phones"><i data-lucide="feather"></i>light</button><button class="mbtn fpv-r"><i data-lucide="rotate-ccw"></i>restart</button><button class="mbtn fpv-x"><i data-lucide="x"></i>close</button></span></div>' +
     '<iframe sandbox="allow-scripts allow-modals allow-pointer-lock" referrerpolicy="no-referrer"></iframe><div class="fpv-err"><span></span><button>Fix it</button></div>';
   document.body.appendChild(ov);
   const fr = ov.querySelector('iframe'), bar = ov.querySelector('.fpv-err'); let errs = [], hidden = false;
@@ -1368,8 +1379,14 @@ function previewProject(files, name){
     if(!errs.includes(line) && errs.length < 10) errs.push(line);
     bar.querySelector('span').textContent = '⚠ ' + errs.length + ' error' + (errs.length === 1 ? '' : 's') + ': ' + errs[0]; bar.classList.add('on'); };
   addEventListener('message', onMsg);
-  const close = ()=>{ removeEventListener('message', onMsg); fr.srcdoc = ''; ov.remove(); };
-  const start = ()=>{ errs = []; hidden = false; bar.classList.remove('on'); fr.srcdoc = pg.html; };
+  const close = ()=>{ removeEventListener('message', onMsg); fr.srcdoc = ''; ov.remove(); document.body.classList.remove('pv-open'); try{ localStorage.removeItem(PV_LIVE); }catch(e){} };
+  const start = ()=>{ errs = []; hidden = false; bar.classList.remove('on');
+    try{ localStorage.setItem(PV_LIVE, JSON.stringify({ name: key, t: Date.now() })); }catch(e){}   // still set after a crash = it crashed
+    ov.querySelector('.fpv-lite').classList.toggle('on', lite); fr.srcdoc = pg.html; };
+  ov.querySelector('.fpv-lite').onclick = ()=>{ lite = !lite; pg = UB.previewPage(files, tag, lite);
+    const l = liteSet().filter(x=> x !== key); if(lite) l.push(key); try{ localStorage.setItem(PV_LITE, JSON.stringify(l)); }catch(e){}
+    toast(lite ? 'Light mode: blur and filter effects off (uses much less memory)' : 'Full effects on', true); start(); };
+  document.body.classList.add('pv-open');
   ov.querySelector('.fpv-n').textContent = '▶ ' + (name || 'project');
   ov.querySelector('.fpv-x').onclick = close;
   ov.querySelector('.fpv-r').onclick = start;
@@ -3692,7 +3709,7 @@ function tryRebuildHandoff(){
   var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   function frame(t){
     requestAnimationFrame(frame);
-    if(document.hidden || t - last < 50) return; last = t; draw();
+    if(document.hidden || document.body.classList.contains('pv-open') || t - last < 50) return; last = t; draw();
   }
   function draw(){
     x.fillStyle = 'rgba(2,5,3,.09)'; x.fillRect(0,0,w,h);

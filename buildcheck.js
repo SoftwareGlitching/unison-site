@@ -309,6 +309,11 @@ function normalizePlan(plan, maxFiles, cleanPath){
 // "cannot read properties of null": this does, and the builder sends each one back to be fixed.
 // Resolves to { ran:false } when there's no page to open (a server, Python, a bundler project).
 const VBASE = 'https://unison.virtual/';
+const svgData = t => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(t);
+// Light mode for phones: the effects that use the most graphics memory on iPhone (background blur, filters,
+// blend modes, permanent GPU layers). The hidden run check always uses it; run it uses it after a crash.
+const LITE_CSS = '<style id="ub-lite">*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;mix-blend-mode:normal!important;will-change:auto!important}' +
+  '*:not(canvas):not(img):not(video):not(svg){filter:none!important}</style>';
 // The project as one self-contained page: CSS and plain scripts inlined, modules served from an import map, and
 // fetch() of the project's own JSON/text files answered from memory. Null when there's no page to open.
 function bundlePage(filesIn, diag){
@@ -354,7 +359,8 @@ function bundlePage(filesIn, diag){
     html = html.replace(/<!--ub-classic-(\d+)-->/g, (m, k) => +k === lastAt ? runner : '');
   }
   // images and sounds of the project (data: addresses) put straight into the page and its CSS
-  const binOf = (from, ref) => { if(/^([a-z]+:)?\/\//i.test(ref) || /^data:/i.test(ref)) return null; const p = resolveRef(from, ref), v = files.get(p);
+  const binOf = (from, ref) => { if(/^([a-z]+:)?\/\//i.test(ref) || /^data:/i.test(ref)) return null; const p = resolveRef(from.split('#')[0], ref.split('#')[0]), v = files.get(p);
+    if(typeof v === 'string' && /\.svg$/i.test(p) && v.slice(0, 5) !== 'data:') return svgData(v);
     return typeof v === 'string' && v.slice(0, 5) === 'data:' ? v : null; };
   const cssUrls = (from, css) => css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (all, q, ref) => { const d = binOf(from, ref); return d ? 'url("' + d + '")' : all; });
   html = html.replace(/<link\b[^>]*?\bhref=["']([^"']+)["'][^>]*>/gi, (all, ref) => {
@@ -364,7 +370,7 @@ function bundlePage(filesIn, diag){
   html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (all, a, css, c) => a + cssUrls(entry, css) + c);
   html = html.replace(/(\s(?:src|poster|data-src)=)(["'])([^"']+)\2/gi, (all, a, q, ref) => { const d = binOf(entry, ref); return d ? a + q + d + q : all; });
   html = html.replace(/(<script\b[^>]*type=["']module["'][^>]*>)([\s\S]*?)(<\/script>)/gi, (all, a, body, c) => a + fixImports(entry, body) + c);
-  const texts = {}; for(const [p, t] of files) if(!isJS(p) && !isHTML(p)) texts[p] = t;
+  const texts = {}; for(const [p, t] of files) if(!isJS(p) && !isHTML(p)) texts[p] = /\.svg$/i.test(p) && t.slice(0, 5) !== 'data:' ? svgData(t) : t;
   const head = '<base href="' + VBASE + dir + '">' +
     (Object.keys(imap).length ? '<script type="importmap">' + JSON.stringify({ imports: imap }).replace(/</g, '\\u003c') + '<\/script>' : '');
   return { html, entry, imap, texts, head, files };
@@ -436,9 +442,9 @@ function errorSpot(b, e){
   return { file, line: file !== b.entry ? line : 0 };
 }
 // A page you can open and use (the preview): same bundle, errors are sent out as they happen.
-function previewPage(filesIn, tag){ // eslint-disable-line
+function previewPage(filesIn, tag, lite){ // eslint-disable-line
   const b = bundlePage(filesIn); if(!b) return null;
-  return { html: inject(b.html, probeScript(tag || 'pv', b.texts, 'preview') + b.head), spot: e => errorSpot(b, e), entry: b.entry };
+  return { html: inject(b.html, probeScript(tag || 'pv', b.texts, 'preview') + b.head + (lite ? LITE_CSS : '')), spot: e => errorSpot(b, e), entry: b.entry };
 }
 // Run it: load the finished web project in a locked-down hidden frame (its own blank origin: it can't see
 // UNISON, your key or your storage, and it can't navigate, open windows or submit forms), press a few keys and
@@ -448,7 +454,7 @@ function previewPage(filesIn, tag){ // eslint-disable-line
 function runOnce(b, mode, ms){
   return new Promise(resolve => {
     const tag = 'ub' + Math.random().toString(36).slice(2);
-    const html = inject(b.html, probeScript(tag, b.texts, mode === 'diag' ? 'check-quiet' : 'check', ms) + b.head);
+    const html = inject(b.html, probeScript(tag, b.texts, mode === 'diag' ? 'check-quiet' : 'check', ms) + b.head + LITE_CSS);
     const fr = document.createElement('iframe');
     fr.setAttribute('sandbox', 'allow-scripts');
     fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1;

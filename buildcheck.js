@@ -333,7 +333,19 @@ function bundlePage(filesIn, diag){
 function probeScript(tag, texts, mode, ms){
   return '<script>(function(){var B=' + JSON.stringify(VBASE) + ',T=' + JSON.stringify(tag) + ',M=' + JSON.stringify(mode) + ',F=' + JSON.stringify(texts).replace(/</g, '\\u003c') + ',E=[];' +
     'function nm(u){try{var d=decodeURIComponent(u),i=d.indexOf("sourceURL="+B);return i<0?"a module":d.slice(i+10+B.length).split(/[ \\n]/)[0]}catch(_){return"a module"}}' +
-    'function add(o){if(E.length>=40)return;o.msg=String(o.msg).replace(new RegExp("data:text/javascript[^ ]*","g"),nm);E.push(o);if(M==="preview")parent.postMessage({ub:T,err:o},"*")}' +
+    // Things a real site can do but a sandboxed preview can't (offline service worker, cache storage, cookies,
+    // history URLs): they get harmless stand-ins, and any error that is only about the sandbox is never reported,
+    // because it isn't a bug in the project and "fixing" it would break the real site.
+    'var ENV=/sandbox|allow-same-origin|SecurityError|operation is insecure|denied in this context|not allowed in this context|service ?worker|indexeddb|Failed to (register|update) a ServiceWorker|about:srcdoc/i;' +
+    'function noop(){}function ok(v){return function(){return Promise.resolve(v)}}' +
+    'var reg={scope:B,installing:null,waiting:null,active:null,navigationPreload:{enable:ok(),disable:ok()},unregister:ok(true),update:ok(),addEventListener:noop,removeEventListener:noop,showNotification:ok(),getNotifications:ok([])};' +
+    'var swc={controller:null,ready:Promise.resolve(reg),register:ok(reg),getRegistration:ok(undefined),getRegistrations:ok([]),addEventListener:noop,removeEventListener:noop,startMessages:noop,oncontrollerchange:null,onmessage:null};' +
+    'try{Object.defineProperty(navigator,"serviceWorker",{configurable:true,get:function(){return swc}})}catch(_){}' +
+    'var cch={add:ok(),addAll:ok(),put:ok(),match:ok(undefined),matchAll:ok([]),keys:ok([]),delete:ok(true)};' +
+    'try{caches.keys().catch(noop)}catch(_){try{Object.defineProperty(window,"caches",{configurable:true,value:{open:ok(cch),match:ok(undefined),keys:ok([]),has:ok(false),delete:ok(true)}})}catch(__){}}' +
+    'try{document.cookie}catch(_){try{var ck={};Object.defineProperty(document,"cookie",{configurable:true,get:function(){return Object.keys(ck).map(function(k){return k+"="+ck[k]}).join("; ")},set:function(v){var kv=String(v).split(";")[0],i=kv.indexOf("=");if(i>0)ck[kv.slice(0,i).trim()]=kv.slice(i+1)}})}catch(__){}}' +
+    '["pushState","replaceState"].forEach(function(n){var o=history[n];if(o)history[n]=function(){try{return o.apply(history,arguments)}catch(e){try{return o.call(history,arguments[0],arguments[1])}catch(_){}}}});' +
+    'function add(o){if(E.length>=40)return;o.msg=String(o.msg).replace(new RegExp("data:text/javascript[^ ]*","g"),nm);if(ENV.test(o.msg))return;E.push(o);if(M==="preview")parent.postMessage({ub:T,err:o},"*")}' +
     'var last=0;function rep(e,w){try{if(e&&typeof e==="object"){if(e.__ub)return;try{Object.defineProperty(e,"__ub",{value:1})}catch(_){}}last=Date.now();' +
     'add({msg:(e&&e.name?e.name+": ":"")+String(e&&e.message||e)+(w?" (in "+w+")":""),stack:String(e&&e.stack||""),line:e&&(e.line||e.lineNumber)||0,file:String(e&&(e.sourceURL||e.fileName)||"")})}catch(_){}}window.__ubRep=rep;' +
     'function wrap(f,w){if(typeof f!=="function")return f;if(f.__ubw)return f.__ubw;var g=function(){try{return f.apply(this,arguments)}catch(e){rep(e,w);throw e}};try{Object.defineProperty(f,"__ubw",{value:g})}catch(_){}return g}' +

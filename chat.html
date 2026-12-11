@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1430';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1440';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-1430"></script>
+<script src="buildcheck.js?v=20261211-1440"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -1003,6 +1003,8 @@ const OWNER_EXTRAS = [
   ['orca:orca/orcacyber-flash-1.0', '★ best coding · 🛡 pentest · DeepSeek V4.1 Flash Abliterated · 748B · text + vision · OrcaRouter (paid)'],
   ['orca:orca/orcacyber-qwen3.8-flash-next', '★ coding · 🛡 pentest · Qwen3.8 Flash Next Abliterated · 177B MoE · text + vision · OrcaRouter (paid)'],
   // Always-on free coding picks (OpenRouter, open weights, no GPU wake-up). Free ids rotate: re-check monthly.
+  // Owner-approved exception to the open-weights rule (Dec 11 2026): the best free coder, closed weights, owner only, free id only.
+  ['meta/muse-ember-1.1:free', '★★ best coder for sites + games (free, always on) · Meta Muse Ember 1.1 · closed weights (your exception) · 1M context · fast'],
   ['nvidia/nemotron-3-ultra-550b-a55b:free', '★ best coding (free, always on) · NVIDIA Nemotron 3 Ultra · 550B MoE · 1M context · slower, smartest'],
   ['recursive/flint-v1.1:free', '★ coding (free, always on) · Flint v1.1 · 40B MoE · built for coding agents · fast'],
   ['google/gemma-4-31b-it:free', 'coding (free, always on) · Gemma 4 31B · 262K context · quick all-rounder'],

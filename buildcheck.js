@@ -253,6 +253,96 @@ function normalizePlan(plan, maxFiles, cleanPath){
   return plan;
 }
 
-const api = { jsExportList, checkProject, autoFix, apiSummary, jsExports, jsImports, jsSyntax, isModuleSrc, writeOrder, contractText, normalizePlan, relRef, resolveRef };
+
+// ---------------------------------------------------------------------------------------------------------
+// Run it: load the finished web project in a locked-down hidden frame (its own blank origin: it can't see
+// UNISON, your key or your storage, and it can't navigate, open windows or submit forms), press a few keys and
+// buttons like a player would, and collect every error it throws. Static checks can't see "x is undefined" or
+// "cannot read properties of null": this does, and the builder sends each one back to be fixed.
+// Resolves to { ran:false } when there's no page to open (a server, Python, a bundler project).
+const VBASE = 'https://unison.virtual/';
+function runCheck(filesIn, ms){
+  const files = filesIn instanceof Map ? filesIn : new Map(Object.entries(filesIn));
+  return new Promise(resolve => {
+    if(typeof document === 'undefined') return resolve({ ran:false });
+    const paths = [...files.keys()];
+    if(paths.some(p => /(^|\/)(vite|webpack|rollup)\.config|\.(jsx|tsx|ts|vue|svelte)$/i.test(p))) return resolve({ ran:false });
+    const pages = paths.filter(isHTML).sort((a, b) => (/(^|\/)index\.html?$/i.test(b) - /(^|\/)index\.html?$/i.test(a)) || a.split('/').length - b.split('/').length);
+    const entry = pages[0]; if(!entry) return resolve({ ran:false });
+    const dir = dirOf(entry);
+    const tag = 'ub' + Math.random().toString(36).slice(2);
+    const absRef = (from, ref) => { const hit = findFile(files, resolveRef(from, ref)); return hit ? VBASE + hit : VBASE + resolveRef(from, ref); };
+    // modules: relative imports become absolute virtual addresses, which an import map points at the real code
+    const imap = {};
+    for(const [p, t] of files){
+      if(!isJS(p) || !isModuleSrc(t)) continue;
+      const code = t.replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{1,2}\/[^"']+)\2/g, (all, a, q, ref) => a + q + absRef(p, ref) + q)
+        + '\n//# sourceURL=' + VBASE + p;
+      imap[VBASE + p] = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(code);
+    }
+    let html = files.get(entry);
+    html = html.replace(/<script\b([^>]*?)\bsrc=["']([^"']+)["']([^>]*)>\s*<\/script>/gi, (all, a, ref, b) => {
+      if(/^([a-z]+:)?\/\//i.test(ref) || /^data:/i.test(ref)) return all;
+      const hit = findFile(files, resolveRef(entry, ref)); if(!hit) return all;
+      if(/\btype=["']module["']/i.test(a + b)) return '<script type="module">import "' + VBASE + hit + '";<\/script>';   // import maps apply to imports, not to src
+      return '<script>' + files.get(hit).replace(/<\/script/gi, '<\\/script') + '\n//# sourceURL=' + VBASE + hit + '\n</script>';
+    });
+    html = html.replace(/<link\b[^>]*?\bhref=["']([^"']+)["'][^>]*>/gi, (all, ref) => {
+      if(!/stylesheet/i.test(all) || /^([a-z]+:)?\/\//i.test(ref)) return all;
+      const hit = resolveRef(entry, ref); return files.has(hit) ? '<style>' + files.get(hit).replace(/<\/style/gi, '<\\/style') + '</style>' : all;
+    });
+    // inline module scripts in the page itself import relative paths too
+    html = html.replace(/(<script\b[^>]*type=["']module["'][^>]*>)([\s\S]*?)(<\/script>)/gi, (all, a, body, c) =>
+      a + body.replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{1,2}\/[^"']+)\2/g, (m, x, q, ref) => x + q + absRef(entry, ref) + q) + c);
+    const texts = {}; for(const [p, t] of files) if(!isJS(p) && !isHTML(p)) texts[p] = t;
+    const probe = '<script>(function(){var B=' + JSON.stringify(VBASE) + ',T=' + JSON.stringify(tag) + ',F=' + JSON.stringify(texts).replace(/</g, '\\u003c') + ',E=[];' +
+      'function add(o){if(E.length<40)E.push(o)}' +
+      'addEventListener("error",function(e){var t=e.target;if(t&&t!==window&&t.tagName){if(t.tagName==="SCRIPT")add({msg:(t.src?"the script "+t.src.replace(B,""):"a module script")+" (or a file it imports) failed to load: an import or src path points to a file that is not in the project",file:(t.src||"").replace(B,"")});return}' +
+      'add({msg:String(e.message||"error"),file:String(e.filename||""),line:e.lineno,stack:String(e.error&&e.error.stack||"")})},true);' +
+      'addEventListener("unhandledrejection",function(e){var r=e.reason;if(r&&/^(NotAllowedError|NotSupportedError|AbortError)$/.test(r.name))return;add({msg:"unhandled promise rejection: "+(r&&r.name?r.name+": ":"")+String(r&&r.message||r),stack:String(r&&r.stack||"")})});' +
+      'var ce=console.error;console.error=function(){try{var a=[].slice.call(arguments);add({msg:"console.error: "+a.map(function(x){return x&&x.message?x.message:String(x)}).join(" ").slice(0,300),stack:String((a.find(function(x){return x&&x.stack})||{}).stack||"")})}catch(_){}};' +
+      'function mem(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}' +
+      'try{localStorage.length}catch(_){try{Object.defineProperty(window,"localStorage",{configurable:true,value:mem()});Object.defineProperty(window,"sessionStorage",{configurable:true,value:mem()})}catch(__){}}' +
+      'var of=window.fetch;window.fetch=function(u,o){var s=new URL(String(u&&u.url||u),document.baseURI).href;if(s.indexOf(B)===0){var p=decodeURIComponent(s.slice(B.length).split(/[?#]/)[0]);' +
+      'return Promise.resolve(p in F?new Response(F[p],{status:200,headers:{"Content-Type":/\\.json$/i.test(p)?"application/json":"text/plain"}}):new Response("not found",{status:404}))}return of.apply(this,arguments)};' +
+      'function key(k,c){["keydown","keyup"].forEach(function(t){var ev=new KeyboardEvent(t,{key:k,code:c,bubbles:true});document.dispatchEvent(ev)})}' +
+      'setTimeout(function(){try{var bs=[].slice.call(document.querySelectorAll("button,[role=button]"));var pick=bs.filter(function(b){return/start|play|begin|new game|go\\b/i.test(b.textContent)});(pick.length?pick:bs.slice(0,1)).slice(0,2).forEach(function(b){b.click()});' +
+      'var cv=document.querySelector("canvas");if(cv){var r=cv.getBoundingClientRect();["pointerdown","mousedown","pointerup","mouseup","click"].forEach(function(t){cv.dispatchEvent(new MouseEvent(t,{bubbles:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}))})}' +
+      'key("ArrowRight","ArrowRight");key(" ","Space");key("Enter","Enter");key("w","KeyW");key("ArrowUp","ArrowUp")}catch(x){add({msg:String(x&&x.message||x),stack:String(x&&x.stack||"")})}},1200);' +
+      'setTimeout(function(){parent.postMessage({ub:T,errs:E},"*")},' + Math.max(1500, (ms || 4000) - 800) + ')})();<\/script>' +
+      '<base href="' + VBASE + dir + '">' +
+      (Object.keys(imap).length ? '<script type="importmap">' + JSON.stringify({ imports: imap }).replace(/</g, '\\u003c') + '<\/script>' : '');
+    html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + probe) : probe + html;
+    const fr = document.createElement('iframe');
+    fr.setAttribute('sandbox', 'allow-scripts');
+    fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1;
+    fr.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:700px;opacity:0;pointer-events:none;z-index:-1;border:0';
+    let done = false;
+    const finish = (errs, timedOut) => {
+      if(done) return; done = true; removeEventListener('message', onMsg); clearTimeout(timer); fr.remove();
+      // which file each error came from, and the line, from the address in the error or its stack
+      const byFile = new Map();
+      const known = Object.entries(imap);
+      for(const e of errs || []){
+        let file = '', line = e.line || 0;
+        const m = (String(e.stack) + '\n' + String(e.file) + ':' + line).match(/unison\.virtual\/([^\s:()]+):(\d+)/);
+        if(m){ file = m[1]; line = +m[2]; }
+        else if(e.file){ const hit = known.find(([, d]) => d === e.file); if(hit) file = hit[0].slice(VBASE.length); else if(files.has(e.file)) file = e.file; }
+        if(!files.has(file)) file = entry;
+        const txt = 'throws when the page runs: ' + String(e.msg).slice(0, 240) + (line && file !== entry ? ' (line ' + line + ')' : '');
+        if(!byFile.has(file)) byFile.set(file, []); const a = byFile.get(file); if(!a.includes(txt) && a.length < 8) a.push(txt);
+      }
+      if(timedOut) { if(!byFile.has(entry)) byFile.set(entry, []); byFile.get(entry).push('the page never finished starting: it froze or got stuck in a loop while loading'); }
+      resolve({ ran:true, ok: !byFile.size, issues: [...byFile].map(([path, problems]) => ({ path, problems })) });
+    };
+    const onMsg = ev => { if(ev.source === fr.contentWindow && ev.data && ev.data.ub === tag) finish(ev.data.errs, false); };
+    addEventListener('message', onMsg);
+    const timer = setTimeout(() => finish([], true), (ms || 4000) + 4000);
+    fr.srcdoc = html;
+    document.body.appendChild(fr);
+  });
+}
+
+const api = { jsExportList, runCheck, checkProject, autoFix, apiSummary, jsExports, jsImports, jsSyntax, isModuleSrc, writeOrder, contractText, normalizePlan, relRef, resolveRef };
 if(typeof module !== 'undefined' && module.exports) module.exports = api; else root.UBuild = api;
 })(typeof window !== 'undefined' ? window : globalThis);

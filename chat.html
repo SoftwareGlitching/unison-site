@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1030';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1130';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-0900"></script>
+<script src="buildcheck.js?v=20261211-1130"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -1921,7 +1921,7 @@ async function stream(c, depth){
     : lanM
     ? { model: lanM[1], messages:msgs, stream:true, temperature:Number(settings.temp) }
     : relay
-    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: 32000, ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
+    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: 32000, ...(quickAsk(lastU) ? { reasoning_effort:'low' } : {}), ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
     : cloud
     ? { model, messages:msgs, stream:true, temperature:Number(settings.temp), usage:{include:true} }
     : { model, messages:msgs, stream:true, options:{ temperature:Number(settings.temp) } };
@@ -2899,6 +2899,15 @@ function wantsBuild(text){
   if(typeof PROJ !== 'undefined' && PROJ) return false;          // a project folder is open: requests edit those files instead
   return BUILD_RX.test(text) && !/\b(fix|change|update|edit|add|remove|rename|explain|debug|review|why)\b/i.test(text.slice(0, 30));
 }
+// Speed: a short everyday message (a greeting, a quick question, a short follow-up) doesn't need the model to
+// think at length first, so it's asked to keep its reasoning short and answers several times sooner. Anything
+// with code, maths, debugging, planning, analysis, pictures, files or a long message keeps full reasoning.
+const HARD_ASK = /```|[{};<>=]{2}|\b(code|coding|script|program|function|class|bug|debug|error|fix|build|make me|create|write (a|an|me)|essay|story|algorithm|prove|proof|calculat|solve|equation|math|formula|analy[sz]|compare|plan|design|architect|step[- ]by[- ]step|why does|how does|explain|optimi[sz]|translate|summari[sz]|review|research|strategy|detailed|in depth|think)\w*/i;
+function quickAsk(u){
+  if(!u || typeof u.content !== 'string' || (u.images && u.images.length) || u.web) return false;
+  const t = u.content.trim();
+  return t.length > 0 && t.length <= 220 && !HARD_ASK.test(t);
+}
 async function callModel(messages, maxTokens, onTick, onText, effort){
   const kagId = OWNER && /^kag:/.test(activeModel() || '') ? activeModel().slice(4) : '';
   const kag = kagId ? selfHosts()[kagId] : null;
@@ -2976,17 +2985,18 @@ async function buildProject(c, request, resumeFrom){
   let noteBase = 'planning the project…';
   // Update only this bubble (no full redraw, no forced jump): finished files, then the file being written
   // right now, then the progress line at the bottom. Follows along only if you're already at the bottom.
-  let live = '', liveTimer = 0;
+  const live = new Map(); let liveTimer = 0;   // the file(s) being written right now, streamed live
+  const liveText = ()=> [...live.values()].join('');
   const paintBuild = ()=>{
     liveTimer = 0; if(!msg.building) return;   // finished: the normal view (with the download bar) takes over
     if(currentId !== c.id) return;              // you're in another chat: this one keeps building quietly
     const el = [...document.querySelectorAll('.msg.ai .bubble .mc')].pop(); if(!el) return;
-    el.innerHTML = md((msg.content || '') + live);
+    el.innerHTML = md((msg.content || '') + liveText());
     addFileButtons(el); el.querySelectorAll('.zipbar').forEach(z=> z.remove());
     const n = document.createElement('div'); n.className = 'buildnote'; n.textContent = '⚙ ' + (msg.note || 'working…'); el.appendChild(n);
     scrollBottom();
   };
-  const showBuild = ()=>{ if(!liveTimer) liveTimer = setTimeout(paintBuild, Math.min(350 + ((msg.content || '').length + live.length) / 40, 1500)); };   // slower redraws as it grows, so phones don't freeze
+  const showBuild = ()=>{ if(!liveTimer) liveTimer = setTimeout(paintBuild, Math.min(350 + ((msg.content || '').length + liveText().length) / 40, 1500)); };   // slower redraws as it grows, so phones don't freeze
   const note = (t, tick)=>{
     // everyone sees the real step and a seconds counter (it never names the model)
     if(tick === true) t = noteBase + ' · ' + t;
@@ -3002,15 +3012,15 @@ async function buildProject(c, request, resumeFrom){
   const generate = async (ask, path, label)=>{
     const cmF = commentFor(path), extF = (path.split('.').pop() || '').toLowerCase();
     const liveOf = (t)=> '\n```' + (LANG[extF] || '') + '\n' + (cmF ? cmF + '\n' : '') + stripFence(t, path) + '\n```\n';
-    let r = await callModel(ask, maxTok, note, (t)=>{ live = liveOf(t); showBuild(); }), text = r.text;
+    let r = await callModel(ask, maxTok, note, (t)=>{ live.set(path, liveOf(t)); showBuild(); }), text = r.text;
     for(let k = 0; k < 12 && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
       note('continuing ' + (label || path) + '…');
       const before = text.replace(/\n```\s*$/, '');
       r = await callModel([...ask, { role:'assistant', content: text }, { role:'user', content:'You were cut off. Continue exactly where you stopped, with no repetition and no fence or commentary: just the rest of the file.' }], maxTok, note,
-        (t)=>{ live = liveOf(before + t.replace(/^```[^\n]*\n/, '')); showBuild(); });
+        (t)=>{ live.set(path, liveOf(before + t.replace(/^```[^\n]*\n/, ''))); showBuild(); });
       text = text.replace(/\n```\s*$/, '') + r.text.replace(/^```[^\n]*\n/, '');
     }
-    live = '';
+    live.delete(path);
     return stripFence(text, path);
   };
   // the real API of files already written ("API cards"): the names, classes and methods other files may use
@@ -3061,10 +3071,28 @@ async function buildProject(c, request, resumeFrom){
       ? 'JavaScript uses ES modules: import other project files with relative paths from this file\'s folder (for example "./math.js" or "../core/math.js"), import only names that file really exports, and export exactly the names in this file\'s "exports".'
       : 'JavaScript is classic scripts: no import or export. Share code only through the global names listed in the contract.';
     // 2) write every file, dependencies first, each against the contract and the real APIs of what's already written
-    for(let i = 0; i < writeList.length; i++){
-      const f = writeList[i];
-      if(files.has(f.path) && String(files.get(f.path)).trim()) continue;    // already written (continuing a project)
-      note('writing ' + f.path + ' (' + (i + 1) + '/' + writeList.length + ')…');
+    //    Two files at a time once their dependencies are written (one on your own GPU), so a project builds
+    //    about twice as fast; a page waits for its scripts, because it needs the element ids they use.
+    const inPlan = new Set(plan.files.map(f=> f.path)), inProg = new Set();
+    const queue = writeList.filter(f=> !(files.has(f.path) && String(files.get(f.path)).trim()));   // continuing: skip what's written
+    let doneN = writeList.length - queue.length, failed = null, waiters = [];
+    const wake = ()=>{ const w = waiters; waiters = []; w.forEach(r=> r()); };
+    const ready = f=> (f.uses || []).every(u=> !inPlan.has(u.from) || files.has(u.from)) &&
+      (!/\.html?$/i.test(f.path) || plan.files.every(x=> /\.(html?|md)$/i.test(x.path) || files.has(x.path)));
+    const stepNote = ()=> note('writing ' + [...inProg].join(' + ') + ' (' + doneN + '/' + writeList.length + ' done)…');
+    const lanes = OWNER && /^kag:/.test(activeModel() || '') ? 1 : 2;
+    const lane = async ()=>{
+      for(;;){
+        if(failed || myBuild.stop) return;
+        let i = queue.findIndex(ready);
+        if(i < 0){ if(!queue.length) return; if(!inProg.size) i = 0; else { await new Promise(r=> waiters.push(r)); continue; } }
+        const f = queue.splice(i, 1)[0]; inProg.add(f.path); stepNote();
+        try{ await writeOne(f); doneN++; }
+        catch(e){ failed = failed || e; }
+        finally{ inProg.delete(f.path); if(inProg.size) stepNote(); wake(); }
+      }
+    };
+    const writeOne = async (f)=>{
       const deps = (f.uses || []).map(u=> u.from);
       const isPage = /\.html?$/i.test(f.path);
       // what this file needs to see: the real API of every file it uses, then of the rest, then small files in full
@@ -3098,7 +3126,10 @@ async function buildProject(c, request, resumeFrom){
         (/\.json$/i.test(f.path) ? ' Valid JSON only.' : '') + ' Reply with only one fenced code block containing the whole file.' }];
       files.set(f.path, await generate(ask, f.path));
       renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
-    }
+    };
+    await Promise.all(Array.from({ length: lanes }, lane));
+    if(failed) throw failed;
+    if(myBuild.stop) throw new Error('stopped');
     // 3) files other files import that were never written: write them with the names they're expected to export
     const firstCheck = UB ? UB.checkProject(files) : { missing: [] };
     for(const m of firstCheck.missing.slice(0, OWNER ? 10 : 6)){
@@ -3127,9 +3158,22 @@ async function buildProject(c, request, resumeFrom){
     let report = '';
     if(UB){
       const fixed = UB.autoFix(files);
-      let chk = UB.checkProject(files);
-      const rounds = 2, perRound = OWNER ? 12 : 8;
+      // the static checks, plus actually opening the page and playing it for a few seconds (web projects)
+      let ranIt = false;
+      const checkAll = async ()=>{
+        const st = UB.checkProject(files);
+        let rt = { ran:false, issues:[] };
+        if(UB.runCheck){ note('running it to look for errors…'); try{ rt = await UB.runCheck(files, 4500); }catch(e){} }
+        if(rt.ran) ranIt = true;
+        const byPath = new Map();
+        for(const it of [...st.issues, ...(rt.issues || [])]){ if(!byPath.has(it.path)) byPath.set(it.path, []); byPath.get(it.path).push(...it.problems); }
+        const issues = [...byPath].map(([path, problems])=> ({ path, problems }));
+        return { ok: !issues.length, issues, ran: rt.ran };
+      };
+      let chk = await checkAll();
+      const rounds = 3, perRound = OWNER ? 12 : 8;
       for(let round = 1; round <= rounds && !chk.ok; round++){
+        if(myBuild.stop) throw new Error('stopped');
         const todo = chk.issues.slice(0, perRound);
         for(let j = 0; j < todo.length; j++){
           const it = todo[j], cur = files.get(it.path) || '';
@@ -3143,15 +3187,17 @@ async function buildProject(c, request, resumeFrom){
             'Project ' + name + '. Request: ' + request + '\nThe contract:\n' + contract + '\n' +
             '\nThe real API of the files ' + it.path + ' works with:' + apiCards([...related], 12000) + '\n\n' + jsRule +
             '\n\nAn automatic check of the finished project found these problems in ' + it.path + ':\n' + it.problems.map(x=> '- ' + x).join('\n') +
+            (it.problems.some(x=> /^throws when the page runs/.test(x)) ? '\n(The "throws when the page runs" errors came from really opening index.html and pressing start, Space, Enter and the arrow keys. Fix the cause, for example a name that is never defined, an element that does not exist yet, or code that runs before the page is ready.)' : '') +
             '\n\nHere is the current ' + it.path + ':\n```\n' + cur.slice(0, 90000) + '\n```\n\nRewrite the COMPLETE fixed ' + it.path + ' so every problem is gone. Match the other files\' real names, methods and paths exactly (change this file, not them). Keep everything else that works. Reply with only one fenced code block containing the whole file.' }], it.path, 'the fix for ' + it.path);
           if(body.trim()) files.set(it.path, body);
           renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
         }
         fixed.push(...UB.autoFix(files));
-        chk = UB.checkProject(files);
+        chk = await checkAll();
       }
       report = chk.ok
-        ? '\n**Checked:** every import, export, script tag, element id and JSON file lines up' + (fixed.length ? ' (' + fixed.length + ' path/script fix' + (fixed.length === 1 ? '' : 'es') + ' made automatically)' : '') + '.'
+        ? '\n**Checked:** every import, export, script tag, element id and JSON file lines up' + (fixed.length ? ' (' + fixed.length + ' path/script fix' + (fixed.length === 1 ? '' : 'es') + ' made automatically)' : '') + '.' +
+          (ranIt ? ' It was also opened and played for a few seconds (start, Space, Enter, arrow keys) with no errors.' : '')
         : '\n**Check found problems it couldn\'t fix:**\n' + chk.issues.slice(0, 12).map(x=> '- `' + x.path + '`: ' + x.problems.slice(0, 3).join('; ')).join('\n') + '\n\nSay "fix the check problems" and I\'ll go through them.';
     }
     renderBuilt(report + '\n\n**Run it:** ' + (plan.run || 'see README.md') + '\n\nAll ' + files.size + ' files are in the zip below.');

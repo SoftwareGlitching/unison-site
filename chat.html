@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1130';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1300';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-1130"></script>
+<script src="buildcheck.js?v=20261211-1300"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -137,6 +137,12 @@ svg.lucide{width:15px;height:15px;flex:none}
 #filepv.on{display:flex}
 #filepv .fpv-bar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12.5px;color:var(--amber)}
 #filepv iframe{flex:1;width:100%;border:0;background:#fff}
+#filepv .fpv-btns{display:flex;gap:4px}
+#filepv .fpv-err{display:none;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:#2a0d0d;border-top:1px solid #ff5a5a55;color:#ff8a8a;font:12px var(--mono)}
+#filepv .fpv-err.on{display:flex}
+#filepv .fpv-err span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#filepv .fpv-err button{flex:none;background:#ff5a5a;color:#140404;border:0;border-radius:6px;padding:6px 10px;font:600 12px var(--mono)}
+.zipbar .run{color:#4da3ff}
 .hostlist{display:flex;flex-direction:column;gap:4px;margin-top:8px}.hostlist:empty{display:none}
 .hostrow{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:12px;color:var(--amber);border:1px solid var(--line2);border-radius:6px;padding:4px 4px 4px 10px}
 .mbtn{display:flex;align-items:center;gap:5px;background:none;border:none;color:var(--faint);font-family:var(--mono);font-size:10.5px;padding:4px 7px;border-radius:5px;transition:color .12s}
@@ -1186,7 +1192,7 @@ const FILE_EXT = { html:'html', htm:'html', xml:'xml', svg:'svg', css:'css', scs
   swift:'swift', dart:'dart', sql:'sql', md:'md', markdown:'md', yaml:'yml', yml:'yml', toml:'toml', ini:'ini', txt:'txt', text:'txt', plaintext:'txt',
   csv:'csv', gdscript:'gd', vue:'vue', svelte:'svelte', r:'r', pl:'pl', perl:'pl', vb:'vb', vbs:'vbs', asm:'asm', dockerfile:'Dockerfile', makefile:'Makefile' };
 const FILE_MIME = { html:'text/html', svg:'image/svg+xml', css:'text/css', js:'text/javascript', json:'application/json', csv:'text/csv', md:'text/markdown' };
-function addFileButtons(root){
+function addFileButtons(root, msgIdx){
   root.querySelectorAll('pre > code').forEach((code, i)=>{
     const pre = code.parentElement; if(pre.dataset.files) return; pre.dataset.files = '1';
     const lang = ((code.className.match(/language-([\w+#.-]+)/) || [])[1] || '').toLowerCase();
@@ -1214,10 +1220,15 @@ function addFileButtons(root){
   if(files.length && !root.querySelector('.zipbar')){
     const zb = document.createElement('div'); zb.className = 'filebar zipbar';
     zb.innerHTML = `<span class="fn"><i data-lucide="folder-archive"></i>${files.length} file${files.length === 1 ? '' : 's'}</span><span class="fb">`
+      + (msgIdx != null ? '<button class="mbtn run"><i data-lucide="play"></i>run it</button>' : '')
       + (files.length > 1 ? '<button class="mbtn zr"><i data-lucide="download"></i>project .zip</button>' : '')
       + '<button class="mbtn zc"><i data-lucide="archive"></i>all files in chat .zip</button></span>';
     root.appendChild(zb);
     const zr = zb.querySelector('.zr'); if(zr) zr.onclick = ()=> saveZip(collectFiles(root), zipName());
+    const run = zb.querySelector('.run');
+    if(run){ const proj = projectAt(cur(), msgIdx);
+      if(![...proj.keys()].some(p=> /\.html?$/i.test(p))) run.remove();
+      else run.onclick = ()=> previewProject(projectAt(cur(), msgIdx), (cur().messages[msgIdx] || {}).buildName || zipName()); }
     zb.querySelector('.zc').onclick = ()=> saveZip(collectFiles(document.getElementById('chat') || document.body), zipName());
   }
   icons();
@@ -1227,6 +1238,57 @@ function cleanPath(p){
   p = String(p || '').replace(/\\/g, '/').replace(/^\.?\/+/, '');
   if(!p || /(^|\/)\.\.(\/|$)/.test(p) || /^[a-z]:/i.test(p)) return '';
   return p.split('/').map(s=> s.replace(/[^\w.\-]/g, '_').slice(0, 80)).filter(Boolean).slice(0, 8).join('/');
+}
+// The project as it stands at a message: every file the builder wrote or a reply gave, later versions winning.
+const NAME_LINE = /^\s*(?:<!--|\/\/|#|\/\*|--|;|')\s*(?:file(?:name)?\s*:\s*)?([\w.\-\/]+\.[A-Za-z0-9]{1,8})\s*(?:-->|\*\/)?\s*$/;
+function filesFromText(text){
+  const out = new Map(), rx = /```([\w+#.-]*)[^\n]*\n([\s\S]*?)```/g; let m;
+  while((m = rx.exec(String(text || '')))){
+    const lang = m[1].toLowerCase(), body = m[2];
+    if(body.trim().split('\n').length < 2 && body.length < 80) continue;
+    let name = cleanPath((body.split('\n', 1)[0].match(NAME_LINE) || [])[1] || ''), text = body;
+    if(name) text = body.slice(body.indexOf('\n') + 1);   // the "// main.js" name line isn't part of the file
+    if(!name){ const ext = FILE_EXT[lang] || (/^\s*(<!doctype html|<html)/i.test(body) ? 'html' : '');
+      name = ext === 'html' ? 'index.html' : ext === 'css' ? 'style.css' : ext === 'js' ? 'script.js' : '';
+      if(!name || out.has(name)) continue; }
+    out.set(name, text.replace(/\n$/, ''));
+  }
+  return out;
+}
+function projectAt(c, idx){
+  const files = new Map(); if(!c) return files;
+  c.messages.slice(0, idx + 1).forEach(m=>{
+    if(m.role !== 'assistant' || m.err || m.building) return;
+    if(m.builtFiles){ for(const [p, t] of Object.entries(m.builtFiles)) files.set(p, t); return; }
+    for(const [p, t] of filesFromText(m.content)) files.set(p, t);
+  });
+  return files;
+}
+// Run a project right here: a full-screen, locked-down frame (its own blank origin, so it can't reach UNISON,
+// your key or your chats). Errors it throws show at the bottom with a button that sends them to be fixed.
+function previewProject(files, name){
+  const UB = window.UBuild; const tag = 'pv' + Math.random().toString(36).slice(2);
+  const pg = UB && UB.previewPage ? UB.previewPage(files, tag) : null;
+  if(!pg){ toast('There is no web page in this project to open (it needs an .html file).', false); return; }
+  let ov = $('#filepv'); if(ov) ov.remove();
+  ov = document.createElement('div'); ov.id = 'filepv';
+  ov.innerHTML = '<div class="fpv-bar"><span class="fpv-n"></span><span class="fpv-btns"><button class="mbtn fpv-r"><i data-lucide="rotate-ccw"></i>restart</button><button class="mbtn fpv-x"><i data-lucide="x"></i>close</button></span></div>' +
+    '<iframe sandbox="allow-scripts allow-modals allow-pointer-lock" referrerpolicy="no-referrer"></iframe><div class="fpv-err"><span></span><button>Fix it</button></div>';
+  document.body.appendChild(ov);
+  const fr = ov.querySelector('iframe'), bar = ov.querySelector('.fpv-err'); let errs = [];
+  const onMsg = ev=>{ if(ev.source !== fr.contentWindow || !ev.data || ev.data.ub !== tag || !ev.data.err) return;
+    const sp = pg.spot(ev.data.err), line = String(ev.data.err.msg).slice(0, 200) + ' (' + sp.file + (sp.line ? ' line ' + sp.line : '') + ')';
+    if(!errs.includes(line) && errs.length < 10) errs.push(line);
+    bar.querySelector('span').textContent = '⚠ ' + errs.length + ' error' + (errs.length === 1 ? '' : 's') + ': ' + errs[0]; bar.classList.add('on'); };
+  addEventListener('message', onMsg);
+  const close = ()=>{ removeEventListener('message', onMsg); fr.srcdoc = ''; ov.remove(); };
+  const start = ()=>{ errs = []; bar.classList.remove('on'); fr.srcdoc = pg.html; };
+  ov.querySelector('.fpv-n').textContent = '▶ ' + (name || 'project');
+  ov.querySelector('.fpv-x').onclick = close;
+  ov.querySelector('.fpv-r').onclick = start;
+  bar.querySelector('button').onclick = ()=>{ const list = errs.slice(); close();
+    const ta = $('#prompt'); ta.value = 'Fix these errors from running the project:\n' + list.map(x=> '- ' + x).join('\n'); send(); };
+  ov.classList.add('on'); icons(); start();
 }
 // later versions of the same file win, so "fix app.js" then zip gives the fixed one
 function collectFiles(root){
@@ -1240,7 +1302,7 @@ function collectFiles(root){
 }
 function zipName(){
   const c = typeof cur === 'function' ? cur() : null;
-  return ((c && c.title) || 'unison-project').replace(/^\W+/, '').replace(/[^\w\-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40).toLowerCase() || 'unison-project';
+  return ((c && c.title && !/^new chat$/i.test(c.title) && c.title) || 'unison-project').replace(/^\W+/, '').replace(/[^\w\-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40).toLowerCase() || 'unison-project';
 }
 // a plain .zip (stored, no compression): opens in Files on iPhone, Windows Explorer, macOS and every unzip tool
 const CRC_T = (()=>{ const t = new Uint32Array(256); for(let n = 0; n < 256; n++){ let c = n; for(let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -1452,10 +1514,15 @@ function buildMsg(m, idx){
     </div>`;
   const mc = d.querySelector('.mc');
   mc.innerHTML = md(m.content || '');
-  if(m.role === 'assistant' && !m.err) addFileButtons(mc);
+  if(m.role === 'assistant' && !m.err) addFileButtons(mc, idx);
   if(m.role === 'assistant' && (m.projChanges || m.projNote)) addProjBar(d, m);
   if(m.building){ mc.querySelectorAll('.zipbar').forEach(z=> z.remove());   // download-all appears when the build is done
     const n = document.createElement('div'); n.className = 'buildnote'; n.textContent = '⚙ ' + (m.note || 'working…'); mc.appendChild(n); }
+  if(!m.builtFiles && m.role === 'assistant' && !m.err && idx > 0 && mc.querySelector('.zipbar')){
+    const proj = projectAt(cur(), idx), mine = filesFromText(m.content);
+    if(proj.size > mine.size && mine.size){ const zb = mc.querySelector('.zipbar .fb'), b = document.createElement('button'); b.className = 'mbtn zr';
+      b.innerHTML = '<i data-lucide="download"></i>whole project .zip (' + proj.size + ' files)'; b.onclick = ()=> saveZip(projectAt(cur(), idx), zipName());
+      zb.insertBefore(b, zb.querySelector('.zc')); icons(); } }
   if(m.builtFiles){ const zr = mc.querySelector('.zipbar .zr') || mc.querySelector('.zipbar .zc'); if(zr){ zr.innerHTML = '<i data-lucide="download"></i>project .zip (' + Object.keys(m.builtFiles).length + ' files)'; zr.onclick = ()=> saveZip(new Map(Object.entries(m.builtFiles)), m.buildName || zipName()); icons(); } }
   // attached photo thumbnails in user messages
   (m.images||[]).forEach(u=>{
@@ -1731,6 +1798,22 @@ function refreshBusy(){
   $('#stopbtn').style.display = on? 'flex':'none';
 }
 
+const EDIT_RX = /\b(fix|doesn'?t|does not|don'?t|didn'?t|isn'?t|is not|aren'?t|not work|won'?t|can'?t|broken|bug|error|crash|freez|glitch|stuck|change|add|remove|delete|get rid|make (it|the|this|them|my)|update|improve|replace|instead|should|move|resize|bigger|smaller|larger|colou?r|style|font|layout|button|menu|nav|header|footer|section|mobile|responsive|faster|slower|speed|sound|score|level|enemy|player|animation|dark mode|light mode)\w*/i;
+// the project in this chat that a message is asking to change, or null for a normal reply
+function projectToEdit(c, text){
+  if(!EDIT_RX.test(text)) return null;
+  if(/^\s*(what|why|how|where|when|who|which|explain|is it|does it|do you|can you explain)\b[\s\S]*\?\s*$/i.test(text) && !/\b(fix|change|add|make|update|remove)\b/i.test(text)) return null;   // a question about it
+  let idx = -1;
+  for(let i = c.messages.length - 1; i >= 0 && i >= c.messages.length - 10; i--){
+    const m = c.messages[i]; if(m.role !== 'assistant' || m.err || m.building) continue;
+    if(m.builtFiles || filesFromText(m.content).size){ idx = i; break; }
+  }
+  if(idx < 0) return null;
+  const files = projectAt(c, idx);
+  if(!(files.size >= 2 || [...files.keys()].some(p=> /\.html?$/i.test(p)))) return null;   // one snippet: a normal reply is better
+  const withPlan = [...c.messages.slice(0, idx + 1)].reverse().find(m=> m.buildPlan);
+  return { files, plan: withPlan ? withPlan.buildPlan : null, name: (withPlan && withPlan.buildName) || zipName() };
+}
 const CONTINUE_RX = /^\s*(please\s+)?(continue|keep going|go on|carry on|resume|finish( it| the (project|build|rest))?|pick up where you left off|continue (the |where )?.{0,40})\s*[.!]*\s*$/i;
 async function send(){
   if(streaming) return;
@@ -1776,6 +1859,12 @@ async function send(){
     const prev = [...c.messages].reverse().find(m=> m.role === 'assistant' && m.buildPlan);
     const lastAI = [...c.messages].reverse().find(m=> m.role === 'assistant' && m !== um);
     if(prev && !prev.buildDone && (lastAI === prev || (lastAI && lastAI.err))){ prev.buildDone = true; persist(); return buildProject(c, prev.buildRequest || text, prev); }
+  }
+  // A request about the project in this chat ("the menu bar doesn't work", "make the buttons bigger"):
+  // UNISON changes the project files itself and hands back the whole updated project, instead of a snippet.
+  if(text && !building && !wantsBuild(text) && !/^\/chat\b/i.test(text) && !(typeof PROJ !== 'undefined' && PROJ)){
+    const base = projectToEdit(c, text);
+    if(base){ persist(); return buildProject(c, text, null, base); }
   }
   if(text && wantsBuild(text)){
     if(building){ toast('A project is already building in another chat, so this one gets a normal reply. Start the next build when that one finishes.', false); }
@@ -2974,7 +3063,7 @@ function stripFence(t, path){
 }
 const LANG = { js:'js', mjs:'js', cjs:'js', jsx:'jsx', ts:'ts', tsx:'tsx', py:'python', html:'html', htm:'html', css:'css', scss:'scss', json:'json', md:'md', sh:'bash', yml:'yaml', yaml:'yaml', toml:'toml', lua:'lua', luau:'lua', rb:'ruby', go:'go', rs:'rust', java:'java', kt:'kotlin', swift:'swift', php:'php', sql:'sql', xml:'xml', svg:'xml', txt:'text', env:'bash', c:'c', cpp:'cpp', cs:'csharp' };
 const commentFor = p=> /\.(html?|xml|svg|vue|svelte|md)$/i.test(p) ? '<!-- ' + p + ' -->' : /\.(py|sh|rb|ya?ml|toml|env|txt|gitignore|dockerfile|r|pl)$|(^|\/)(Dockerfile|Makefile|\.env.*)$/i.test(p) ? '# ' + p : /\.(css|scss|less)$/i.test(p) ? '/* ' + p + ' */' : /\.(lua|luau|sql)$/i.test(p) ? '-- ' + p : /\.json$/i.test(p) ? null : '// ' + p;
-async function buildProject(c, request, resumeFrom){
+async function buildProject(c, request, resumeFrom, editBase){
   const maxFiles = OWNER ? 60 : 16, maxTok = 32000;
   const UB = window.UBuild || null;          // buildcheck.js: the plan contract, write order and the project checks
   building = { stop:false, ctl: new AbortController() };
@@ -3004,10 +3093,10 @@ async function buildProject(c, request, resumeFrom){
     else noteBase = t;
     msg.note = t; const el = currentId === c.id ? [...document.querySelectorAll('.msg.ai .bubble .mc')].pop() : null; if(el){ let n = el.querySelector('.buildnote'); if(!n){ n = document.createElement('div'); n.className = 'buildnote'; el.appendChild(n); } n.textContent = '⚙ ' + t; } };
   const files = new Map();
-  let header = '', order = [];
+  let header = '', order = [], showOnly = null;   // showOnly: an update shows just the files it changed (the zip has them all)
   const blockOf = (p, body)=>{ const cm = commentFor(p), ext = (p.split('.').pop() || '').toLowerCase(); return '\n```' + (LANG[ext] || '') + '\n' + (cm ? cm + '\n' : '') + body + '```\n'; };
   // the bubble is always rebuilt from the files, so a repaired file replaces its old version
-  const renderBuilt = (tail)=>{ const ps = [...order.filter(p=> files.has(p)), ...[...files.keys()].filter(p=> !order.includes(p))]; msg.content = header + ps.map(p=> blockOf(p, files.get(p))).join('') + (tail || ''); };
+  const renderBuilt = (tail)=>{ const ps = [...order.filter(p=> files.has(p)), ...[...files.keys()].filter(p=> !order.includes(p))].filter(p=> !showOnly || showOnly.has(p)); msg.content = header + ps.map(p=> blockOf(p, files.get(p))).join('') + (tail || ''); };
   // one file from the model, carrying on by itself when the reply is cut off
   const generate = async (ask, path, label)=>{
     const cmF = commentFor(path), extF = (path.split('.').pop() || '').toLowerCase();
@@ -3034,7 +3123,17 @@ async function buildProject(c, request, resumeFrom){
     // 1) plan: every file, and the contract between them (what each exports, what each uses from which file)
     // Continuing an unfinished project: same plan, keep every file already written, write only what's missing.
     let plan = resumeFrom && resumeFrom.buildPlan ? JSON.parse(JSON.stringify(resumeFrom.buildPlan)) : null;
-    if(plan){ for(const [p, t] of Object.entries(resumeFrom.builtFiles || {})) if(String(t).trim()) files.set(p, t);
+    // Changing an existing project: start from its current files (the builder's, or the files replies gave).
+    if(editBase){
+      for(const [p, t] of editBase.files) files.set(p, t);
+      const known = editBase.plan && Array.isArray(editBase.plan.files) ? JSON.parse(JSON.stringify(editBase.plan)) : null;
+      const isMod = [...files].some(([p, t])=> /\.(m?js)$/i.test(p) && /^[ \t]*(import[\s{*"']|export[\s{*])/m.test(t));
+      plan = known || { name: editBase.name || zipName(), summary:'', stack:'', modules: isMod ? 'esm' : 'classic', run:'open index.html in a browser', files: [] };
+      for(const p of files.keys()) if(!plan.files.some(f=> f.path === p)) plan.files.push({ path:p, purpose:'', exports:[], uses:[], ids:[] });
+      plan.files = plan.files.filter(f=> files.has(f.path));
+      if(!plan.files.some(f=> /readme\.md$/i.test(f.path))) plan.files.push({ path:'README.md', purpose:'what it is and how to run it', exports:[], uses:[], ids:[] });
+    }
+    if(plan && resumeFrom){ for(const [p, t] of Object.entries(resumeFrom.builtFiles || {})) if(String(t).trim()) files.set(p, t);
               note('continuing the project: ' + files.size + ' of ' + plan.files.length + ' files already done'); }
     for(let i = 0; i < 2 && !plan; i++){
       const r = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
@@ -3059,6 +3158,7 @@ async function buildProject(c, request, resumeFrom){
     if(!plan) throw new Error("the model didn't return a usable plan: try again or pick a stronger coding model");
     if(!plan.files.some(f=> /readme\.md$/i.test(f.path))) plan.files.push({ path:'README.md', purpose:'what it is, setup and how to run', exports:[], uses:[], ids:[] });
     msg.buildPlan = plan; msg.buildRequest = request; msg.buildDone = false;   // remembered, so "continue" can finish it later
+    if(editBase) msg.buildEdit = true;
     const esm = String(plan.modules || '').toLowerCase() !== 'classic';
     const name = cleanPath(plan.name || '').replace(/\//g, '-') || 'project'; msg.buildName = name;
     const planText = plan.files.map(f=> '- ' + f.path + ': ' + f.purpose).join('\n');
@@ -3066,10 +3166,62 @@ async function buildProject(c, request, resumeFrom){
     const writeList = UB ? UB.writeOrder(plan) : plan.files;
     order = plan.files.map(f=> f.path);
     header = '**' + name + '**: ' + (plan.summary || '') + '\n\nPlan (' + plan.files.length + ' files):\n' + planText + '\n';
-    renderBuilt(); paintBuild();
+    if(!editBase){ renderBuilt(); paintBuild(); }
     const jsRule = esm
       ? 'JavaScript uses ES modules: import other project files with relative paths from this file\'s folder (for example "./math.js" or "../core/math.js"), import only names that file really exports, and export exactly the names in this file\'s "exports".'
       : 'JavaScript is classic scripts: no import or export. Share code only through the global names listed in the contract.';
+    // 1b) an update: read the whole project, find the real cause, and rewrite only the files that must change
+    if(editBase){
+      showOnly = new Set();
+      note('reading your project (' + files.size + ' files)…');
+      const all = [...files], total = all.reduce((a, [, t])=> a + t.length, 0);
+      let listing = '';
+      if(total <= 90000) listing = all.map(([p, t])=> '\n--- ' + p + ' ---\n' + t).join('');
+      else { let budget = 60000;
+        for(const [p, t] of all){ const full = '\n--- ' + p + ' ---\n' + t;
+          if(full.length <= budget && t.length <= 15000){ listing += full; budget -= full.length; }
+          else listing += '\n--- ' + p + ' (' + t.split('\n').length + ' lines, its API only) ---\n' + (UB ? UB.apiSummary(p, t) : t.slice(0, 1500)); } }
+      const talk = c.messages.slice(-9, -1).filter(m=> m.role === 'user' && typeof m.content === 'string').map(m=> '- ' + m.content.slice(0, 400)).slice(-4).join('\n');
+      const pr = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
+        'This is the user\'s current project "' + name + '":' + listing + '\n\n' + (talk ? 'What the user said earlier in this chat:\n' + talk + '\n\n' : '') +
+        'The user now says: "' + request + '"\n\nWork out what is really wrong (or what has to change) and which files must change or be added to do it completely. For a bug, find the actual cause by reading the code, ' +
+        'for example: a class a script adds or toggles that no CSS rule styles, an id or selector that does not match the HTML, an event listener on the wrong element, code that runs before the elements exist, or a script the page never loads. ' +
+        'Reply with ONLY a JSON object, no other text:\n{"summary":"one or two sentences: the cause and the fix","change":[{"path":"existing/file.ext","what":"exactly what to change in it"}],"add":[{"path":"new/file.ext","purpose":"what it contains"}]}' }], 8000, note, null, 'medium');
+      const pj = extractJSON(pr.text) || {};
+      const fixPath = p=>{ p = cleanPath(p || ''); if(files.has(p)) return p; const hit = [...files.keys()].filter(q=> q.split('/').pop() === p.split('/').pop()); return hit.length === 1 ? hit[0] : p; };
+      let targets = [...(Array.isArray(pj.change) ? pj.change : []).map(t=> ({ path: fixPath(t.path), what: String(t.what || '') })),
+                     ...(Array.isArray(pj.add) ? pj.add : []).map(t=> ({ path: cleanPath(t.path || ''), what: 'a new file: ' + String(t.purpose || ''), isNew: true }))]
+        .filter((t, i, a)=> t.path && (t.isNew ? !files.has(t.path) : files.has(t.path)) && a.findIndex(x=> x.path === t.path) === i);
+      if(!targets.length) targets = [...files.keys()].filter(p=> /\.(m?js|css|html?)$/i.test(p)).slice(0, 4)
+        .map(p=> ({ path:p, what:'make the change the user asked for if it involves this file; if it does not, return the file exactly as it is' }));
+      targets = targets.slice(0, OWNER ? 12 : 8);
+      const why = String(pj.summary || '').trim().slice(0, 700);
+      for(const t of targets) if(t.isNew){ plan.files.push({ path:t.path, purpose:t.what, exports:[], uses:[], ids:[] }); order.push(t.path); }
+      header = '**' + name + '** updated' + (why ? ': ' + why : '') + '\n';
+      renderBuilt(); paintBuild();
+      const one = async (t)=>{
+        let ctx = '', budget = 50000;
+        const rank = p=> (t.what.includes(p.split('/').pop()) ? 0 : /\.html?$/i.test(p) ? 1 : /\.css$/i.test(p) ? 2 : 3);
+        for(const p of [...files.keys()].filter(p=> p !== t.path && !/\.md$/i.test(p)).sort((a, b)=> rank(a) - rank(b))){
+          const txt = files.get(p), block = '\n--- ' + p + ' ---\n' + txt;
+          if(block.length <= budget){ ctx += block; budget -= block.length; } else if(UB){ ctx += '\n--- ' + p + ' (its API) ---\n' + UB.apiSummary(p, txt); } }
+        const curT = files.get(t.path) || '';
+        const modRule = /\.(m?js)$/i.test(t.path) ? '\n' + jsRule : '';
+        const body = await generate([{ role:'system', content: BUILD_SYS }, { role:'user', content:
+          'Project ' + name + '. The other files, as they are now:' + ctx + '\n\nThe user asked: "' + request + '"' + (why ? '\nThe cause and the fix: ' + why : '') +
+          '\nWhat to do in ' + t.path + ': ' + t.what + modRule + '\n\n' +
+          (t.isNew ? 'Write the COMPLETE new file ' + t.path + '.' : 'Here is the current ' + t.path + ':\n```\n' + curT.slice(0, 90000) + '\n```\n\nRewrite the COMPLETE updated ' + t.path + '.') +
+          ' Keep everything else in it working exactly as it does now and change only what this needs. Use the real names, ids, classes and paths from the other files. Reply with only one fenced code block containing the whole file.' }], t.path, 'the change to ' + t.path);
+        if(body.trim() && body !== curT){ files.set(t.path, body); showOnly.add(t.path); }
+        renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
+      };
+      const tq = targets.slice(), busyE = new Set(); let errE = null;
+      const laneE = async ()=>{ while(tq.length && !errE && !myBuild.stop){ const t = tq.shift(); busyE.add(t.path); note('updating ' + [...busyE].join(' + ') + '…');
+        try{ await one(t); }catch(e){ errE = errE || e; } finally{ busyE.delete(t.path); } } };
+      await Promise.all(Array.from({ length: OWNER && /^kag:/.test(activeModel() || '') ? 1 : 2 }, laneE));
+      if(errE) throw errE;
+      if(myBuild.stop) throw new Error('stopped');
+    }
     // 2) write every file, dependencies first, each against the contract and the real APIs of what's already written
     //    Two files at a time once their dependencies are written (one on your own GPU), so a project builds
     //    about twice as fast; a page waits for its scripts, because it needs the element ids they use.
@@ -3137,7 +3289,7 @@ async function buildProject(c, request, resumeFrom){
       const body = await generate([{ role:'system', content: BUILD_SYS }, { role:'user', content:'Project ' + name + '. Request: ' + request + '\nThe contract:\n' + contract +
         '\n\nOther files import ' + m.path + ' but it was never written. ' + (m.names.length ? 'They import these names from it, so it must export exactly them: ' + m.names.map(n=> n === 'default' ? 'a default export' : n).join(', ') + '. ' : '') +
         'How they use it:' + apiCards(m.usedBy, 6000) + '\n\n' + jsRule + '\nWrite the COMPLETE contents of ' + m.path + ' as one fenced code block.' }], m.path);
-      files.set(m.path, body); renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
+      files.set(m.path, body); if(showOnly) showOnly.add(m.path); renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
     }
     // 4) make sure plain web pages actually load their CSS and JS (no build tool: index.html is opened directly)
     if(![...files.keys()].some(p=> /(^|\/)(package\.json|vite\.config|webpack\.config)/i.test(p))){
@@ -3151,7 +3303,7 @@ async function buildProject(c, request, resumeFrom){
           if(/\.js$/i.test(q) && !/(^|\/)(server|sw|service-worker)\.js$/i.test(q) && !h.includes(base) && !allText.replace(t, '').match(new RegExp('(import|require)[^\\n]*' + base.replace(/\./g, '\\.')))){
             const tag = '<script' + (/^\s*(import|export)\b/m.test(files.get(q)) ? ' type="module"' : '') + ' src="' + r2 + '"><\/script>'; h = /<\/body>/i.test(h) ? h.replace(/<\/body>(?![\s\S]*<\/body>)/i, '  ' + tag + '\n</body>') : h + '\n' + tag; }
         }
-        if(h !== t) files.set(p, h);
+        if(h !== t){ files.set(p, h); if(showOnly) showOnly.add(p); }
       }
     }
     // 5) check that the files fit together, fix what's safe to fix directly, and send the rest back to the model
@@ -3189,7 +3341,7 @@ async function buildProject(c, request, resumeFrom){
             '\n\nAn automatic check of the finished project found these problems in ' + it.path + ':\n' + it.problems.map(x=> '- ' + x).join('\n') +
             (it.problems.some(x=> /^throws when the page runs/.test(x)) ? '\n(The "throws when the page runs" errors came from really opening index.html and pressing start, Space, Enter and the arrow keys. Fix the cause, for example a name that is never defined, an element that does not exist yet, or code that runs before the page is ready.)' : '') +
             '\n\nHere is the current ' + it.path + ':\n```\n' + cur.slice(0, 90000) + '\n```\n\nRewrite the COMPLETE fixed ' + it.path + ' so every problem is gone. Match the other files\' real names, methods and paths exactly (change this file, not them). Keep everything else that works. Reply with only one fenced code block containing the whole file.' }], it.path, 'the fix for ' + it.path);
-          if(body.trim()) files.set(it.path, body);
+          if(body.trim()){ files.set(it.path, body); if(showOnly) showOnly.add(it.path); }
           renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
         }
         fixed.push(...UB.autoFix(files));
@@ -3200,11 +3352,14 @@ async function buildProject(c, request, resumeFrom){
           (ranIt ? ' It was also opened and played for a few seconds (start, Space, Enter, arrow keys) with no errors.' : '')
         : '\n**Check found problems it couldn\'t fix:**\n' + chk.issues.slice(0, 12).map(x=> '- `' + x.path + '`: ' + x.problems.slice(0, 3).join('; ')).join('\n') + '\n\nSay "fix the check problems" and I\'ll go through them.';
     }
-    renderBuilt(report + '\n\n**Run it:** ' + (plan.run || 'see README.md') + '\n\nAll ' + files.size + ' files are in the zip below.');
+    const canRun = [...files.keys()].some(p=> /\.html?$/i.test(p));
+    renderBuilt(editBase
+      ? (showOnly.size ? '' : '\nNothing needed changing in the files.') + report + '\n\n' + (canRun ? 'Tap **run it** below to try it right here. ' : '') + 'The zip has the whole updated project (' + files.size + ' files).'
+      : report + '\n\n**Run it:** ' + (canRun ? 'tap **run it** below to try it right here, or ' : '') + (plan.run || 'see README.md') + '\n\nAll ' + files.size + ' files are in the zip below.');
     delete msg.building; delete msg.note; msg.buildFiles = files.size; msg.buildName = name; msg.buildDone = true;
     keepBuilt(msg, files); persist(); if(currentId === c.id) renderChat();
     if(typeof PROJ !== 'undefined' && PROJ && OWNER){ for(const [p, t] of files) await projSaveFile(p, new TextEncoder().encode(t)); await projTouchMeta(); toast('Also saved into your project "' + PROJ.name + '" (encrypted)'); }
-    saveZip(files, name);
+    if(!editBase) saveZip(files, name);
   }catch(e){
     delete msg.building; delete msg.note;
     if(files.size) renderBuilt();

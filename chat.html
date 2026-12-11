@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-0900';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1030';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -127,7 +127,7 @@ svg.lucide{width:15px;height:15px;flex:none}
 @keyframes blink{50%{opacity:0}}
 .mfoot{display:flex;align-items:center;gap:6px;margin-top:8px;opacity:0;transition:opacity .2s}
 .msg:hover .mfoot,.msg .mfoot.show{opacity:1}
-.wake{font-family:var(--mono);font-size:12px;color:var(--faint)}
+.wake{font-family:var(--mono);font-size:13px;color:#4da3ff;text-shadow:0 0 8px rgba(77,163,255,.45)}
 .filebar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 -1px;padding:6px 8px 6px 12px;border:1px solid var(--line);border-bottom:0;border-radius:9px 9px 0 0;background:var(--bg2)}
 .filebar + pre{border-top-left-radius:0!important;border-top-right-radius:0!important}
 .filebar .fn{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;color:var(--amber);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -500,7 +500,9 @@ html,body{max-width:100%;overflow-x:hidden}
   .msg:hover .bubble{border-color:var(--line2);box-shadow:0 6px 24px rgba(0,255,102,.07)}
   .msg.ai .bubble:has(.caret){animation:think 1.8s ease-in-out infinite}
   @keyframes think{50%{border-color:var(--amber-line);box-shadow:0 0 22px rgba(0,255,102,.18)}}
-  .mc>.caret:only-child{width:8px;height:8px;border-radius:50%;margin:0 18px;box-shadow:-14px 0 var(--amber),14px 0 var(--amber);animation:dots 1s ease-in-out infinite}
+  /* a reply with nothing in it yet always reads "UNISON is thinking…" in blue, never bare dots */
+  .mc>.caret:only-child{width:auto;height:auto;background:none;animation:none;margin:0}
+  .mc>.caret:only-child::before{content:"UNISON is thinking\2026";font:13px var(--mono);color:#4da3ff;text-shadow:0 0 8px rgba(77,163,255,.45)}
   @keyframes dots{50%{transform:translateY(-5px);opacity:.45}}
   .welcome>*{animation:rise .6s ease backwards}
   .welcome h1{animation-delay:.08s}.welcome .sub{animation-delay:.16s}.welcome .chips{animation-delay:.26s}
@@ -1729,6 +1731,7 @@ function refreshBusy(){
   $('#stopbtn').style.display = on? 'flex':'none';
 }
 
+const CONTINUE_RX = /^\s*(please\s+)?(continue|keep going|go on|carry on|resume|finish( it| the (project|build|rest))?|pick up where you left off|continue (the |where )?.{0,40})\s*[.!]*\s*$/i;
 async function send(){
   if(streaming) return;
   const ta = $('#prompt');
@@ -1766,6 +1769,13 @@ async function send(){
     $('#foot-model').textContent = 'searching the web…';
     try{ um.web = await webLookup(text); persist(); }   // results go in as context, so it never needs to say it can't search
     catch(e){ toast('Web search failed: ' + e.message + ' — answering without it', false); }
+  }
+  // "continue" (or "keep going", "finish it"…) right after an unfinished project picks that project back up:
+  // same plan, the files already written are kept, only the missing ones are written.
+  if(text && CONTINUE_RX.test(text) && !building){
+    const prev = [...c.messages].reverse().find(m=> m.role === 'assistant' && m.buildPlan);
+    const lastAI = [...c.messages].reverse().find(m=> m.role === 'assistant' && m !== um);
+    if(prev && !prev.buildDone && (lastAI === prev || (lastAI && lastAI.err))){ prev.buildDone = true; persist(); return buildProject(c, prev.buildRequest || text, prev); }
   }
   if(text && wantsBuild(text)){
     if(building){ toast('A project is already building in another chat, so this one gets a normal reply. Start the next build when that one finishes.', false); }
@@ -1851,7 +1861,7 @@ async function stream(c, depth){
   icons();
   const mc = wrap.querySelector('.mc');
   const statsEl = wrap.querySelector('.stats');
-  mc.innerHTML = '<span class="wake">' + (OWNER ? 'sending…' : 'UNISON is thinking…') + '</span><span class="caret"></span>';   // a status from the first moment, never bare dots
+  mc.innerHTML = '<span class="wake">' + 'UNISON is thinking…' + '</span><span class="caret"></span>';   // a status from the first moment, never bare dots
   sticky = true; (currentId === c.id && scrollBottom());
 
   /* build API messages — convert photo attachments into each backend's
@@ -1860,21 +1870,35 @@ async function stream(c, depth){
   // Keep the model on the newest message: only recent turns are sent, failed replies are left out,
   // pictures become a one-line note, and only the newest photos are sent again.
   const FILES = 'When the user asks for a file, page, script, app or project, build it completely. Give every file in its own fenced code block with its language (for example ```html), and put the file path as a comment on its first line (for example <!-- index.html -->, // src/app.js or # app/main.py). For a project, include every file it needs to run: the code, config files (package.json, requirements.txt, .env.example and so on) and a README.md with how to set it up and run it. Files that use each other must agree exactly: the same exported names, methods and relative import paths in both, JSON files hold only JSON, and a page loads scripts that use import/export with <script type="module">. Never leave parts out or write "rest of the code here". If it is too big for one reply, send as many complete files as fit, then end with: Say "continue" for the rest. The chat turns each block into a file and bundles them into a .zip the user can download.';
-  const FOCUS = 'Always answer the newest user message. Earlier messages are background only: if the user changes the subject, corrects you or gives a new instruction, follow the newest one and drop the old task.';
-  const sysText = [settings.sys, FOCUS, FILES, projContext(c), lastU && lastU.web ? lastU.web.ctx : ''].filter(Boolean).join('\n\n');
+  const FOCUS = 'Answer the newest user message, using the whole conversation above as your memory: earlier requests, your earlier replies, files you wrote and anything unfinished. If the user says "continue", "keep going" or similar, pick up exactly where your last reply or unfinished task stopped, without repeating what is already done. If the user changes the subject or gives a new instruction, follow the newest one.';
   const usable = c.messages.filter(m=> (m.role==='user'||m.role==='assistant') && !m.err && !m.pending)
     .map(m=> m.kind === 'image' ? { role:'assistant', content:'[made a picture: ' + String(m.prompt || '').slice(0, 200) + ']' } : m)
     .filter(m=> typeof m.content === 'string' && (m.content.trim() || (m.images && m.images.length)));
-  let recent = [], budget = 24000;
+  // Memory: as much of this chat as the model can hold (about 40k tokens; 15k for your Kaggle GPU models).
+  // Long code in older replies is shortened to "[file: name, N lines]" before anything is dropped, the reply right
+  // before your newest message is always kept (so "continue" works), and anything still too old to fit is kept as
+  // a short "earlier in this chat" summary.
+  const histBudget = kag ? 60000 : 160000;
+  const squeeze = t=> String(t || '').replace(/```[^\n]*\n([\s\S]*?)```/g, (all, code)=>{
+    const first = (code.split('\n')[0] || '').replace(/^\s*(\/\/|#|<!--|\/\*|--)\s*/, '').replace(/\s*(-->|\*\/)\s*$/, '').slice(0, 80);
+    const n = code.split('\n').length; return n > 25 ? '[file' + (first ? ': ' + first : '') + ', ' + n + ' lines, written earlier]' : all; });
+  const clip = (t, keep)=> t.length <= keep ? t : t.slice(0, keep / 2) + '\n\n[… middle of this long reply left out …]\n\n' + t.slice(-keep / 2);
+  let recent = [], budget = histBudget, older = [];
   for(let i = usable.length - 1; i >= 0; i--){
-    const m = usable[i], cost = (m.content || '').length + (m.images ? 2000 : 0);
-    if(recent.length >= 2 && (recent.length >= 20 || budget - cost < 0)) break;
+    let m = usable[i]; const isLastReply = recent.length === 1 && m.role === 'assistant';
+    let cost = (m.content || '').length + (m.images ? 2000 : 0);
+    if(cost > budget && !isLastReply && recent.length >= 2){ const sq = squeeze(m.content); if(sq.length < m.content.length){ m = { ...m, content: sq }; cost = sq.length; } }
+    if(isLastReply && cost > budget){ m = { ...m, content: clip(m.content, Math.max(budget - 2000, 12000)) }; cost = m.content.length; }
+    if(recent.length >= 2 && (recent.length >= 80 || budget - cost < 0)){ older = usable.slice(0, i + 1); break; }
     budget -= cost; recent.unshift(m);
   }
-  while(recent.length > 1 && recent[0].role === 'assistant') recent.shift();   // start on a user turn
+  while(recent.length > 1 && recent[0].role === 'assistant'){ older.push(recent.shift()); }   // start on a user turn
+  const earlier = older.length ? 'Earlier in this chat (older messages, shortened):\n' + older.map(m=>
+    (m.role === 'user' ? '- The user asked: ' : '- You replied: ') + squeeze(m.content).replace(/\s+/g, ' ').slice(0, m.role === 'user' ? 300 : 160)).join('\n').slice(-6000) : '';
   const photoFrom = recent.map((m, i)=> m.images && m.images.length ? i : -1).filter(i=> i >= 0).slice(-2)[0] ?? recent.length;
   recent = recent.map((m, i)=> m.images && m.images.length && i < photoFrom ? { ...m, images: undefined, content: (m.content || '') + ' [earlier photo]' } : m);
   recent = recent.concat(PROJ_EXTRA.get(c) || []);   // project files the AI asked for (never saved in chat history)
+  const sysText = [settings.sys, FOCUS, FILES, earlier, projContext(c), lastU && lastU.web ? lastU.web.ctx : ''].filter(Boolean).join('\n\n');
   const baseMsgs = sysText ? [{role:'system', content:sysText}, ...recent] : recent;
   const msgs = baseMsgs.map(m=>{
     if(m.role === 'user' && m.images && m.images.length){
@@ -1938,12 +1962,8 @@ async function stream(c, depth){
         txt = 'starting ' + esc(warmLabel) + ' on your Kaggle GPU · ' + (s < 15 ? 'getting your GPU ready…'
             : s < 75 ? 'loading the model — the first reply after a wake takes a minute or two…'
             : 'still loading — the biggest models (Ripple, Qwen) can take several minutes…');
-      }else if(think || thinking){
-        txt = esc(warmLabel) + ' is thinking it through before answering…';
       }else{
-        txt = s < 3 ? 'sending to ' + esc(warmLabel) + '…'
-            : s < 45 ? esc(warmLabel) + ' is working on it…'
-            : esc(warmLabel) + ' is still working on it…';
+        txt = 'UNISON is thinking…' + (OWNER ? ' · ' + esc(warmLabel) + (think || thinking ? ' (reasoning)' : '') : '');
       }
       mc.innerHTML = '<span class="wake">' + txt + (OWNER ? ' · ' + s + 's' : '') + '</span><span class="caret"></span>';
     }
@@ -1956,6 +1976,7 @@ async function stream(c, depth){
     // redraw less often as the reply grows: re-reading a long reply many times a second froze some phones
     if(ts - lastPaint < Math.min(140 + acc.length / 25, 700)) return;
     lastPaint = ts; reattach();
+    if(!acc.trim()) return;   // nothing to show yet: keep the blue "UNISON is thinking…" line
     mc.innerHTML = md(acc) + '<span class="caret"></span>';
     (currentId === c.id && scrollBottom());
   };
@@ -2072,7 +2093,7 @@ async function stream(c, depth){
       finish = 'length';
     }
     if(finish === 'length' && acc && pass < 6){
-      mc.innerHTML = md(acc) + '<span class="wake">' + (OWNER ? 'continuing (part ' + (pass + 2) + ')…' : 'UNISON is thinking…') + '</span><span class="caret"></span>';
+      mc.innerHTML = md(acc) + '<span class="wake">' + 'UNISON is thinking…' + (OWNER ? ' (part ' + (pass + 2) + ')' : '') + '</span><span class="caret"></span>';
       (currentId === c.id && scrollBottom());
       continue;
     }
@@ -2944,7 +2965,7 @@ function stripFence(t, path){
 }
 const LANG = { js:'js', mjs:'js', cjs:'js', jsx:'jsx', ts:'ts', tsx:'tsx', py:'python', html:'html', htm:'html', css:'css', scss:'scss', json:'json', md:'md', sh:'bash', yml:'yaml', yaml:'yaml', toml:'toml', lua:'lua', luau:'lua', rb:'ruby', go:'go', rs:'rust', java:'java', kt:'kotlin', swift:'swift', php:'php', sql:'sql', xml:'xml', svg:'xml', txt:'text', env:'bash', c:'c', cpp:'cpp', cs:'csharp' };
 const commentFor = p=> /\.(html?|xml|svg|vue|svelte|md)$/i.test(p) ? '<!-- ' + p + ' -->' : /\.(py|sh|rb|ya?ml|toml|env|txt|gitignore|dockerfile|r|pl)$|(^|\/)(Dockerfile|Makefile|\.env.*)$/i.test(p) ? '# ' + p : /\.(css|scss|less)$/i.test(p) ? '/* ' + p + ' */' : /\.(lua|luau|sql)$/i.test(p) ? '-- ' + p : /\.json$/i.test(p) ? null : '// ' + p;
-async function buildProject(c, request){
+async function buildProject(c, request, resumeFrom){
   const maxFiles = OWNER ? 60 : 16, maxTok = 32000;
   const UB = window.UBuild || null;          // buildcheck.js: the plan contract, write order and the project checks
   building = { stop:false, ctl: new AbortController() };
@@ -3001,7 +3022,10 @@ async function buildProject(c, request){
   };
   try{
     // 1) plan: every file, and the contract between them (what each exports, what each uses from which file)
-    let plan = null;
+    // Continuing an unfinished project: same plan, keep every file already written, write only what's missing.
+    let plan = resumeFrom && resumeFrom.buildPlan ? JSON.parse(JSON.stringify(resumeFrom.buildPlan)) : null;
+    if(plan){ for(const [p, t] of Object.entries(resumeFrom.builtFiles || {})) if(String(t).trim()) files.set(p, t);
+              note('continuing the project: ' + files.size + ' of ' + plan.files.length + ' files already done'); }
     for(let i = 0; i < 2 && !plan; i++){
       const r = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
         'Plan this project and reply with ONLY a JSON object, no other text:\n' +
@@ -3024,6 +3048,7 @@ async function buildProject(c, request){
     }
     if(!plan) throw new Error("the model didn't return a usable plan: try again or pick a stronger coding model");
     if(!plan.files.some(f=> /readme\.md$/i.test(f.path))) plan.files.push({ path:'README.md', purpose:'what it is, setup and how to run', exports:[], uses:[], ids:[] });
+    msg.buildPlan = plan; msg.buildRequest = request; msg.buildDone = false;   // remembered, so "continue" can finish it later
     const esm = String(plan.modules || '').toLowerCase() !== 'classic';
     const name = cleanPath(plan.name || '').replace(/\//g, '-') || 'project'; msg.buildName = name;
     const planText = plan.files.map(f=> '- ' + f.path + ': ' + f.purpose).join('\n');
@@ -3031,13 +3056,15 @@ async function buildProject(c, request){
     const writeList = UB ? UB.writeOrder(plan) : plan.files;
     order = plan.files.map(f=> f.path);
     header = '**' + name + '**: ' + (plan.summary || '') + '\n\nPlan (' + plan.files.length + ' files):\n' + planText + '\n';
-    msg.content = header; paintBuild();
+    renderBuilt(); paintBuild();
     const jsRule = esm
       ? 'JavaScript uses ES modules: import other project files with relative paths from this file\'s folder (for example "./math.js" or "../core/math.js"), import only names that file really exports, and export exactly the names in this file\'s "exports".'
       : 'JavaScript is classic scripts: no import or export. Share code only through the global names listed in the contract.';
     // 2) write every file, dependencies first, each against the contract and the real APIs of what's already written
     for(let i = 0; i < writeList.length; i++){
-      const f = writeList[i]; note('writing ' + f.path + ' (' + (i + 1) + '/' + writeList.length + ')…');
+      const f = writeList[i];
+      if(files.has(f.path) && String(files.get(f.path)).trim()) continue;    // already written (continuing a project)
+      note('writing ' + f.path + ' (' + (i + 1) + '/' + writeList.length + ')…');
       const deps = (f.uses || []).map(u=> u.from);
       const isPage = /\.html?$/i.test(f.path);
       // what this file needs to see: the real API of every file it uses, then of the rest, then small files in full
@@ -3128,7 +3155,7 @@ async function buildProject(c, request){
         : '\n**Check found problems it couldn\'t fix:**\n' + chk.issues.slice(0, 12).map(x=> '- `' + x.path + '`: ' + x.problems.slice(0, 3).join('; ')).join('\n') + '\n\nSay "fix the check problems" and I\'ll go through them.';
     }
     renderBuilt(report + '\n\n**Run it:** ' + (plan.run || 'see README.md') + '\n\nAll ' + files.size + ' files are in the zip below.');
-    delete msg.building; delete msg.note; msg.buildFiles = files.size; msg.buildName = name;
+    delete msg.building; delete msg.note; msg.buildFiles = files.size; msg.buildName = name; msg.buildDone = true;
     keepBuilt(msg, files); persist(); if(currentId === c.id) renderChat();
     if(typeof PROJ !== 'undefined' && PROJ && OWNER){ for(const [p, t] of files) await projSaveFile(p, new TextEncoder().encode(t)); await projTouchMeta(); toast('Also saved into your project "' + PROJ.name + '" (encrypted)'); }
     saveZip(files, name);

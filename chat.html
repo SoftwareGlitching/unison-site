@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1545';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1750';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-1545"></script>
+<script src="buildcheck.js?v=20261211-1750"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -1855,7 +1855,11 @@ async function send(){
   ta.value = ''; pendingImages = []; renderAttline(); autoGrow(); persist();
   renderChat();
   warnIfLogged();
-  if(text && WANTS_WEB.test(text) && SITE_CFG.cloud && LICENSE && LICENSE.key){   // any model searches when the message asks for it
+  // Search the web only for questions about the world. Building or changing a project never searches, and a long
+  // instruction ("…the score…", "…the current version…") only searches when it says so ("search", "look up").
+  const projectWork = !!text && !/^\/chat\b/i.test(text) && (wantsBuild(text) || CONTINUE_RX.test(text) || !!projectToEdit(c, text));
+  const saysSearch = /\b(search|google|look\s*(it\s+|this\s+|that\s+)?up|on\s+the\s+(web|internet)|browse|check\s+(online|the\s+web)|find\s+(me\s+)?(info|articles|sources|links?))\b/i.test(text || '');
+  if(text && !projectWork && WANTS_WEB.test(text) && (saysSearch || text.length < 300) && SITE_CFG.cloud && LICENSE && LICENSE.key){   // any model searches when the message asks for it
     $('#foot-model').textContent = 'searching the web…';
     try{ um.web = await webLookup(text); persist(); }   // results go in as context, so it never needs to say it can't search
     catch(e){ toast('Web search failed: ' + e.message + ' — answering without it', false); }

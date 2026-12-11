@@ -319,10 +319,16 @@ function bundlePage(filesIn, diag){
     const runner = '<script>__ubDiag(' + JSON.stringify(all + '//# sourceURL=' + VBASE + '__all.js').replace(/</g, '\\u003c') + ',' + JSON.stringify(map).replace(/</g, '\\u003c') + ')<\/script>';
     html = html.replace(/<!--ub-classic-(\d+)-->/g, (m, k) => +k === lastAt ? runner : '');
   }
+  // images and sounds of the project (data: addresses) put straight into the page and its CSS
+  const binOf = (from, ref) => { if(/^([a-z]+:)?\/\//i.test(ref) || /^data:/i.test(ref)) return null; const p = resolveRef(from, ref), v = files.get(p);
+    return typeof v === 'string' && v.slice(0, 5) === 'data:' ? v : null; };
+  const cssUrls = (from, css) => css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (all, q, ref) => { const d = binOf(from, ref); return d ? 'url("' + d + '")' : all; });
   html = html.replace(/<link\b[^>]*?\bhref=["']([^"']+)["'][^>]*>/gi, (all, ref) => {
     if(!/stylesheet/i.test(all) || /^([a-z]+:)?\/\//i.test(ref)) return all;
-    const hit = resolveRef(entry, ref); return files.has(hit) ? '<style>' + files.get(hit).replace(/<\/style/gi, '<\\/style') + '</style>' : all;
+    const hit = resolveRef(entry, ref); return files.has(hit) ? '<style>' + cssUrls(hit, files.get(hit)).replace(/<\/style/gi, '<\\/style') + '</style>' : all;
   });
+  html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (all, a, css, c) => a + cssUrls(entry, css) + c);
+  html = html.replace(/(\s(?:src|poster|data-src)=)(["'])([^"']+)\2/gi, (all, a, q, ref) => { const d = binOf(entry, ref); return d ? a + q + d + q : all; });
   html = html.replace(/(<script\b[^>]*type=["']module["'][^>]*>)([\s\S]*?)(<\/script>)/gi, (all, a, body, c) => a + fixImports(entry, body) + c);
   const texts = {}; for(const [p, t] of files) if(!isJS(p) && !isHTML(p)) texts[p] = t;
   const head = '<base href="' + VBASE + dir + '">' +
@@ -365,7 +371,11 @@ function probeScript(tag, texts, mode, ms){
     'var ce=console.error;console.error=function(){try{var a=[].slice.call(arguments);add({msg:"console.error: "+a.map(function(x){return x&&x.message?x.message:String(x)}).join(" ").slice(0,300),stack:String((a.find(function(x){return x&&x.stack})||{}).stack||"")})}catch(_){}try{ce.apply(console,arguments)}catch(_){}};' +
     'function mem(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}' +
     'try{localStorage.length}catch(_){try{Object.defineProperty(window,"localStorage",{configurable:true,value:mem()});Object.defineProperty(window,"sessionStorage",{configurable:true,value:mem()})}catch(__){}}' +
-    'var of=window.fetch;window.fetch=function(u,o){var s=new URL(String(u&&u.url||u),document.baseURI).href;if(s.indexOf(B)===0){var p=decodeURIComponent(s.slice(B.length).split(/[?#]/)[0]);' +
+    'function mapU(u){try{var s=new URL(String(u),document.baseURI).href;if(s.indexOf(B)===0){var p=decodeURIComponent(s.slice(B.length).split(/[?#]/)[0]);if(typeof F[p]==="string"&&F[p].slice(0,5)==="data:")return F[p]}}catch(_){}return u}' +
+    '[window.HTMLImageElement,window.HTMLMediaElement,window.HTMLSourceElement].forEach(function(C){if(!C)return;var d=Object.getOwnPropertyDescriptor(C.prototype,"src");if(!d||!d.set)return;Object.defineProperty(C.prototype,"src",{configurable:true,enumerable:d.enumerable,get:d.get,set:function(v){d.set.call(this,mapU(v))}})});' +
+    'var sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){return sa.call(this,n,/^(src|poster|href)$/i.test(n)?mapU(v):v)};' +
+    'if(window.Audio){var OA=window.Audio;window.Audio=function(u){var a=new OA();if(u!==undefined)a.src=u;return a};window.Audio.prototype=OA.prototype}' +
+    'var of=window.fetch;window.fetch=function(u,o){var s=new URL(String(u&&u.url||u),document.baseURI).href;if(s.indexOf(B)===0){var p=decodeURIComponent(s.slice(B.length).split(/[?#]/)[0]);if(typeof F[p]==="string"&&F[p].slice(0,5)==="data:")return of(F[p]);' +
     'return Promise.resolve(p in F?new Response(F[p],{status:200,headers:{"Content-Type":/\\.json$/i.test(p)?"application/json":"text/plain"}}):new Response("not found",{status:404}))}return of.apply(this,arguments)};' +
     'document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href")||"";if(h.charAt(0)==="#"||/^javascript:/i.test(h))return;e.preventDefault()},true);' +
     (mode === 'check-quiet' ? 'setTimeout(function(){parent.postMessage({ub:T,errs:E},"*")},' + Math.max(1200, (ms || 2500) - 500) + ');' : '') +

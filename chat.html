@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261208-2245';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-0900';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,6 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
+<script src="buildcheck.js?v=20261211-0900"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -1858,7 +1859,7 @@ async function stream(c, depth){
      OpenAI-style content parts with data URLs) */
   // Keep the model on the newest message: only recent turns are sent, failed replies are left out,
   // pictures become a one-line note, and only the newest photos are sent again.
-  const FILES = 'When the user asks for a file, page, script, app or project, build it completely. Give every file in its own fenced code block with its language (for example ```html), and put the file path as a comment on its first line (for example <!-- index.html -->, // src/app.js or # app/main.py). For a project, include every file it needs to run: the code, config files (package.json, requirements.txt, .env.example and so on) and a README.md with how to set it up and run it. Never leave parts out or write "rest of the code here". If it is too big for one reply, send as many complete files as fit, then end with: Say "continue" for the rest. The chat turns each block into a file and bundles them into a .zip the user can download.';
+  const FILES = 'When the user asks for a file, page, script, app or project, build it completely. Give every file in its own fenced code block with its language (for example ```html), and put the file path as a comment on its first line (for example <!-- index.html -->, // src/app.js or # app/main.py). For a project, include every file it needs to run: the code, config files (package.json, requirements.txt, .env.example and so on) and a README.md with how to set it up and run it. Files that use each other must agree exactly: the same exported names, methods and relative import paths in both, JSON files hold only JSON, and a page loads scripts that use import/export with <script type="module">. Never leave parts out or write "rest of the code here". If it is too big for one reply, send as many complete files as fit, then end with: Say "continue" for the rest. The chat turns each block into a file and bundles them into a .zip the user can download.';
   const FOCUS = 'Always answer the newest user message. Earlier messages are background only: if the user changes the subject, corrects you or gives a new instruction, follow the newest one and drop the old task.';
   const sysText = [settings.sys, FOCUS, FILES, projContext(c), lastU && lastU.web ? lastU.web.ctx : ''].filter(Boolean).join('\n\n');
   const usable = c.messages.filter(m=> (m.role==='user'||m.role==='assistant') && !m.err && !m.pending)
@@ -2933,7 +2934,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
     return { text, finish };
   }
 }
-const BUILD_SYS = 'You are a senior software engineer. You write complete, working, production-quality code. Never leave placeholders, TODOs or "rest of the code here". Follow the user\'s request exactly.';
+const BUILD_SYS = 'You are a senior software engineer. You write complete, working, production-quality code. Never leave placeholders, TODOs or "rest of the code here". Follow the user\'s request exactly. Projects are written one file at a time against a shared plan, so every file must use exactly the names, methods and relative paths the plan and the other files really have: never invent an import, export, method or element id that does not exist.';
 function extractJSON(t){ const a = t.indexOf('{'), b = t.lastIndexOf('}'); if(a < 0 || b <= a) return null; try{ return JSON.parse(t.slice(a, b + 1)); }catch(e){ return null; } }
 function stripFence(t, path){
   const m = t.match(/```[^\n]*\n([\s\S]*?)(?:\n```|$)/); let body = m ? m[1] : t;
@@ -2945,6 +2946,7 @@ const LANG = { js:'js', mjs:'js', cjs:'js', jsx:'jsx', ts:'ts', tsx:'tsx', py:'p
 const commentFor = p=> /\.(html?|xml|svg|vue|svelte|md)$/i.test(p) ? '<!-- ' + p + ' -->' : /\.(py|sh|rb|ya?ml|toml|env|txt|gitignore|dockerfile|r|pl)$|(^|\/)(Dockerfile|Makefile|\.env.*)$/i.test(p) ? '# ' + p : /\.(css|scss|less)$/i.test(p) ? '/* ' + p + ' */' : /\.(lua|luau|sql)$/i.test(p) ? '-- ' + p : /\.json$/i.test(p) ? null : '// ' + p;
 async function buildProject(c, request){
   const maxFiles = OWNER ? 60 : 16, maxTok = 32000;
+  const UB = window.UBuild || null;          // buildcheck.js: the plan contract, write order and the project checks
   building = { stop:false, ctl: new AbortController() };
   const myBuild = building;
   BUSY.set(c.id, { build: myBuild }); refreshBusy();
@@ -2971,91 +2973,174 @@ async function buildProject(c, request){
     else noteBase = t;
     msg.note = t; const el = currentId === c.id ? [...document.querySelectorAll('.msg.ai .bubble .mc')].pop() : null; if(el){ let n = el.querySelector('.buildnote'); if(!n){ n = document.createElement('div'); n.className = 'buildnote'; el.appendChild(n); } n.textContent = '⚙ ' + t; } };
   const files = new Map();
+  let header = '', order = [];
+  const blockOf = (p, body)=>{ const cm = commentFor(p), ext = (p.split('.').pop() || '').toLowerCase(); return '\n```' + (LANG[ext] || '') + '\n' + (cm ? cm + '\n' : '') + body + '```\n'; };
+  // the bubble is always rebuilt from the files, so a repaired file replaces its old version
+  const renderBuilt = (tail)=>{ const ps = [...order.filter(p=> files.has(p)), ...[...files.keys()].filter(p=> !order.includes(p))]; msg.content = header + ps.map(p=> blockOf(p, files.get(p))).join('') + (tail || ''); };
+  // one file from the model, carrying on by itself when the reply is cut off
+  const generate = async (ask, path, label)=>{
+    const cmF = commentFor(path), extF = (path.split('.').pop() || '').toLowerCase();
+    const liveOf = (t)=> '\n```' + (LANG[extF] || '') + '\n' + (cmF ? cmF + '\n' : '') + stripFence(t, path) + '\n```\n';
+    let r = await callModel(ask, maxTok, note, (t)=>{ live = liveOf(t); showBuild(); }), text = r.text;
+    for(let k = 0; k < 12 && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
+      note('continuing ' + (label || path) + '…');
+      const before = text.replace(/\n```\s*$/, '');
+      r = await callModel([...ask, { role:'assistant', content: text }, { role:'user', content:'You were cut off. Continue exactly where you stopped, with no repetition and no fence or commentary: just the rest of the file.' }], maxTok, note,
+        (t)=>{ live = liveOf(before + t.replace(/^```[^\n]*\n/, '')); showBuild(); });
+      text = text.replace(/\n```\s*$/, '') + r.text.replace(/^```[^\n]*\n/, '');
+    }
+    live = '';
+    return stripFence(text, path);
+  };
+  // the real API of files already written ("API cards"): the names, classes and methods other files may use
+  const apiCards = (paths, budget)=>{
+    const out = [];
+    for(const p of paths){ if(!files.has(p)) continue; const card = UB ? UB.apiSummary(p, files.get(p)) : ''; if(!card) continue;
+      const block = '\n--- ' + p + ' (real API) ---\n' + card; if(block.length > budget) continue; budget -= block.length; out.push(block); }
+    return out.join('\n');
+  };
   try{
-    // 1) plan
+    // 1) plan: every file, and the contract between them (what each exports, what each uses from which file)
     let plan = null;
     for(let i = 0; i < 2 && !plan; i++){
       const r = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
-        'Plan this project and reply with ONLY a JSON object, no other text:\n{"name":"short-folder-name","summary":"2-3 sentences","stack":"languages/frameworks","files":[{"path":"relative/path.ext","purpose":"what it contains"}],"run":"exact steps to run it"}\n' +
-        'Include EVERY file needed for it to run (entry points, components, styles, config such as package.json or requirements.txt, assets written as code like SVG) plus README.md. At most ' + maxFiles + ' files. Prefer fewer, fuller files.\n\nRequest: ' + request }], 16000, note, null, 'medium');
+        'Plan this project and reply with ONLY a JSON object, no other text:\n' +
+        '{"name":"short-folder-name","summary":"2-3 sentences","stack":"languages/frameworks","modules":"esm or classic",' +
+        '"files":[{"path":"relative/path.ext","purpose":"what it contains","exports":["ClassName: method(args), method(args)","functionName(args)"],"uses":[{"from":"other/file.ext","names":["ClassName"]}],"ids":["element-id"]}],' +
+        '"run":"exact steps to run it"}\n' +
+        'Each file is written separately, one at a time, against this plan, so the plan is a contract and must be exact:\n' +
+        '- "exports": every name the file provides to other files (for a class, its public methods with arguments).\n' +
+        '- "uses": for each other project file it relies on, exactly which of that file\'s exports it uses. Every name in "uses" must appear in that file\'s "exports".\n' +
+        '- "ids": for an HTML page, every element id its scripts look up.\n' +
+        '- "modules" (browser JavaScript): "esm" means every .js file uses import/export with relative paths and the page loads only the entry file with <script type="module">; "classic" means no import/export, scripts loaded in order with plain <script> tags and shared through the names in "exports". Pick one and keep to it.\n' +
+        '- Data files (.json) hold only data. Load them with fetch(), never import.\n' +
+        'Include EVERY file needed for it to run (entry points, components, styles, config such as package.json or requirements.txt, assets written as code like SVG) plus README.md. At most ' + maxFiles + ' files. Prefer fewer files over many tiny ones, but keep each under about 500 lines.\n\nRequest: ' + request }], 16000, note, null, 'medium');
       plan = extractJSON(r.text);
-      if(plan && Array.isArray(plan.files)) plan.files = plan.files.map(f=> ({ path: cleanPath(f.path || ''), purpose: String(f.purpose || '').slice(0, 300) })).filter(f=> f.path).slice(0, maxFiles);
+      if(plan && Array.isArray(plan.files)){
+        if(UB) UB.normalizePlan(plan, maxFiles, cleanPath);
+        else plan.files = plan.files.map(f=> ({ path: cleanPath(f.path || ''), purpose: String(f.purpose || '').slice(0, 300) })).filter(f=> f.path).slice(0, maxFiles);
+      }
       if(!plan || !plan.files || !plan.files.length) plan = null;
     }
     if(!plan) throw new Error("the model didn't return a usable plan: try again or pick a stronger coding model");
-    if(!plan.files.some(f=> /readme\.md$/i.test(f.path))) plan.files.push({ path:'README.md', purpose:'what it is, setup and how to run' });
+    if(!plan.files.some(f=> /readme\.md$/i.test(f.path))) plan.files.push({ path:'README.md', purpose:'what it is, setup and how to run', exports:[], uses:[], ids:[] });
+    const esm = String(plan.modules || '').toLowerCase() !== 'classic';
     const name = cleanPath(plan.name || '').replace(/\//g, '-') || 'project'; msg.buildName = name;
     const planText = plan.files.map(f=> '- ' + f.path + ': ' + f.purpose).join('\n');
-    msg.content = '**' + name + '**: ' + (plan.summary || '') + '\n\nPlan (' + plan.files.length + ' files):\n' + planText + '\n'; paintBuild();
-    // 2) write every file
-    for(let i = 0; i < plan.files.length; i++){
-      const f = plan.files[i]; note('writing ' + f.path + ' (' + (i + 1) + '/' + plan.files.length + ')…');
-      // context: the files already written that this one most likely uses (named in its purpose, same folder, or small)
-      let budget = 14000; const ctx = [];
-      const done = [...files.entries()].sort((a, b)=> (f.purpose.includes(b[0].split('/').pop()) ? 1 : 0) - (f.purpose.includes(a[0].split('/').pop()) ? 1 : 0) || a[1].length - b[1].length);
-      for(const [p, t] of done){ const block = '\n--- ' + p + ' ---\n' + t; if(block.length > budget) continue; budget -= block.length; ctx.push(block); }
-      const ask = [{ role:'system', content: BUILD_SYS }, { role:'user', content:
-        'Project: ' + name + ' (' + (plan.stack || '') + ')\nRequest: ' + request + '\n\nAll files in the project:\n' + planText + '\n' +
-        (ctx.length ? '\nFiles already written (stay consistent with their names, exports, ids and classes):' + ctx.join('\n') + '\n' : '') +
-        '\nNow write the COMPLETE contents of ' + f.path + ' (' + f.purpose + ').' + (/\.html?$/i.test(f.path) ? ' Link every stylesheet and script from the file list above by its exact relative path (from this file\'s folder) with <link rel="stylesheet"> in <head> and <script src> before </body>, so the page works when opened straight from the unzipped folder.' : '') + ' Reply with only one fenced code block containing the whole file.' }];
-      const cmF = commentFor(f.path), extF = (f.path.split('.').pop() || '').toLowerCase();
-      const liveOf = (t)=> '\n```' + (LANG[extF] || '') + '\n' + (cmF ? cmF + '\n' : '') + stripFence(t, f.path) + '\n```\n';
-      let r = await callModel(ask, maxTok, note, (t)=>{ live = liveOf(t); showBuild(); }), text = r.text;
-      for(let k = 0; k < 12 && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
-        note('continuing ' + f.path + '…');
-        const before = text.replace(/\n```\s*$/, '');
-        r = await callModel([...ask, { role:'assistant', content: text }, { role:'user', content:'You were cut off. Continue exactly where you stopped, with no repetition and no fence or commentary: just the rest of the file.' }], maxTok, note,
-          (t)=>{ live = liveOf(before + t.replace(/^```[^\n]*\n/, '')); showBuild(); });
-        text = text.replace(/\n```\s*$/, '') + r.text.replace(/^```[^\n]*\n/, '');
+    const contract = UB ? UB.contractText(plan) : planText;
+    const writeList = UB ? UB.writeOrder(plan) : plan.files;
+    order = plan.files.map(f=> f.path);
+    header = '**' + name + '**: ' + (plan.summary || '') + '\n\nPlan (' + plan.files.length + ' files):\n' + planText + '\n';
+    msg.content = header; paintBuild();
+    const jsRule = esm
+      ? 'JavaScript uses ES modules: import other project files with relative paths from this file\'s folder (for example "./math.js" or "../core/math.js"), import only names that file really exports, and export exactly the names in this file\'s "exports".'
+      : 'JavaScript is classic scripts: no import or export. Share code only through the global names listed in the contract.';
+    // 2) write every file, dependencies first, each against the contract and the real APIs of what's already written
+    for(let i = 0; i < writeList.length; i++){
+      const f = writeList[i]; note('writing ' + f.path + ' (' + (i + 1) + '/' + writeList.length + ')…');
+      const deps = (f.uses || []).map(u=> u.from);
+      const isPage = /\.html?$/i.test(f.path);
+      // what this file needs to see: the real API of every file it uses, then of the rest, then small files in full
+      let ctx = '';
+      if(UB){
+        const others = [...files.keys()].filter(p=> !deps.includes(p));
+        ctx = apiCards(deps, 9000) + apiCards(isPage ? others : others.filter(p=> !/\.(css|md)$/i.test(p)), 6000);
+        let budget = 5000;
+        for(const p of deps){ const t = files.get(p); if(!t) continue; const block = '\n--- ' + p + ' (full) ---\n' + t; if(block.length > budget) continue; budget -= block.length; ctx += block; }
+      } else {
+        let budget = 14000;
+        for(const [p, t] of files){ const block = '\n--- ' + p + ' ---\n' + t; if(block.length > budget) continue; budget -= block.length; ctx += block; }
       }
-      const body = stripFence(text, f.path);
-      files.set(f.path, body);
-      const cm = commentFor(f.path), ext = (f.path.split('.').pop() || '').toLowerCase();
-      msg.content += '\n```' + (LANG[ext] || '') + '\n' + (cm ? cm + '\n' : '') + body + '```\n';
-      live = ''; keepBuilt(msg, files); persist(); paintBuild();
+      let pageRule = '';
+      if(isPage){
+        const ids = new Set(f.ids || []);
+        for(const [p, t] of files) if(/\.(m?js)$/i.test(p)) for(const m of t.matchAll(/getElementById\(\s*["']([\w-]+)["']\s*\)|querySelector(?:All)?\(\s*["']#([\w-]+)["']\s*\)/g)) ids.add(m[1] || m[2]);
+        const scripts = plan.files.filter(x=> /\.(m?js)$/i.test(x.path) && !/(^|\/)(server|sw|service-worker)\.js$/i.test(x.path));
+        const entry = scripts.find(x=> !scripts.some(y=> (y.uses || []).some(u=> u.from === x.path)) && /main|app|index|game/i.test(x.path)) || scripts[scripts.length - 1];
+        pageRule = ' Link every stylesheet by its exact relative path (from this file\'s folder) with <link rel="stylesheet"> in <head>. ' +
+          (esm ? (entry ? 'Load ONLY the entry script, with <script type="module" src="' + UB_rel(f.path, entry.path) + '"><\/script> before </body>: it imports everything else.' : '')
+               : 'Load every script with plain <script src> before </body>, dependencies first.') +
+          (ids.size ? ' The scripts look up these element ids, so the page must contain an element for each: ' + [...ids].slice(0, 150).join(', ') + '.' : '') +
+          ' It must work when opened straight from the unzipped folder.';
+      }
+      const ask = [{ role:'system', content: BUILD_SYS }, { role:'user', content:
+        'Project: ' + name + ' (' + (plan.stack || '') + ')\nRequest: ' + request + '\n\nThe contract (all files, what each exports and uses):\n' + contract + '\n' +
+        (ctx ? '\nFiles already written. Use exactly these names, methods and arguments; never invent ones that are not here or in the contract:' + ctx + '\n' : '') +
+        '\n' + jsRule + '\n\nNow write the COMPLETE contents of ' + f.path + ' (' + f.purpose + ').' +
+        ((f.exports || []).length ? ' It must export: ' + f.exports.join('; ') + '.' : '') + pageRule +
+        (/\.json$/i.test(f.path) ? ' Valid JSON only.' : '') + ' Reply with only one fenced code block containing the whole file.' }];
+      files.set(f.path, await generate(ask, f.path));
+      renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
     }
-    // 3) anything referenced but missing? (local src/href/import paths)
-    const missing = new Set();
-    for(const [p, t] of files){ const dir = p.includes('/') ? p.slice(0, p.lastIndexOf('/') + 1) : '';
-      for(const m of t.matchAll(/(?:src|href)=["'](?!https?:|\/\/|#|data:|mailto:)([^"'?#]+)["']|(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)){
-        let ref = m[1] || m[2]; let full = cleanPath(new URL(ref, 'https://x/' + dir).pathname.slice(1));
-        if(full && !files.has(full) && !files.has(full + '.js') && !files.has(full + '.ts') && !files.has(full + '.jsx') && !files.has(full + '.tsx') && !files.has(full + '/index.js') && /\.[a-z0-9]{1,5}$/i.test(full) && !/\.(png|jpe?g|gif|webp|ico|mp3|mp4|wav|woff2?|ttf)$/i.test(full)) missing.add(full);
-      } }
-    for(const p of [...missing].slice(0, 6)){
-      note('adding missing ' + p + '…');
-      const r = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:'Project ' + name + '. Request: ' + request + '\nFiles:\n' + [...files.keys()].join('\n') + '\nOther files reference ' + p + ' but it was never written. Write its COMPLETE contents as one fenced code block.' }], maxTok, note);
-      const body = stripFence(r.text, p); files.set(p, body);
-      const cm = commentFor(p), ext = (p.split('.').pop() || '').toLowerCase();
-      msg.content += '\n```' + (LANG[ext] || '') + '\n' + (cm ? cm + '\n' : '') + body + '```\n';
+    // 3) files other files import that were never written: write them with the names they're expected to export
+    const firstCheck = UB ? UB.checkProject(files) : { missing: [] };
+    for(const m of firstCheck.missing.slice(0, OWNER ? 10 : 6)){
+      note('adding missing ' + m.path + '…'); order.push(m.path);
+      const body = await generate([{ role:'system', content: BUILD_SYS }, { role:'user', content:'Project ' + name + '. Request: ' + request + '\nThe contract:\n' + contract +
+        '\n\nOther files import ' + m.path + ' but it was never written. ' + (m.names.length ? 'They import these names from it, so it must export exactly them: ' + m.names.map(n=> n === 'default' ? 'a default export' : n).join(', ') + '. ' : '') +
+        'How they use it:' + apiCards(m.usedBy, 6000) + '\n\n' + jsRule + '\nWrite the COMPLETE contents of ' + m.path + ' as one fenced code block.' }], m.path);
+      files.set(m.path, body); renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
     }
     // 4) make sure plain web pages actually load their CSS and JS (no build tool: index.html is opened directly)
     if(![...files.keys()].some(p=> /(^|\/)(package\.json|vite\.config|webpack\.config)/i.test(p))){
       const rel = (from, to)=>{ const a = from.split('/').slice(0, -1), b = to.split('/'); while(a.length && b.length > 1 && a[0] === b[0]){ a.shift(); b.shift(); } return '../'.repeat(a.length) + b.join('/'); };
       const allText = [...files.values()].join('\n');
       for(const [p, t] of files){
-        if(!/\.html?$/i.test(p)) continue; let h = t, changed = false;
+        if(!/\.html?$/i.test(p)) continue; let h = t;
         for(const q of files.keys()){
           const r2 = rel(p, q), base = q.split('/').pop();
-          if(/\.css$/i.test(q) && !h.includes(base)){ const tag = '<link rel="stylesheet" href="' + r2 + '">'; h = /<\/head>/i.test(h) ? h.replace(/<\/head>/i, '  ' + tag + '\n</head>') : tag + '\n' + h; changed = true; }
+          if(/\.css$/i.test(q) && !h.includes(base)){ const tag = '<link rel="stylesheet" href="' + r2 + '">'; h = /<\/head>/i.test(h) ? h.replace(/<\/head>/i, '  ' + tag + '\n</head>') : tag + '\n' + h; }
           if(/\.js$/i.test(q) && !/(^|\/)(server|sw|service-worker)\.js$/i.test(q) && !h.includes(base) && !allText.replace(t, '').match(new RegExp('(import|require)[^\\n]*' + base.replace(/\./g, '\\.')))){
-            const tag = '<script' + (/^\s*(import|export)\b/m.test(files.get(q)) ? ' type="module"' : '') + ' src="' + r2 + '"><\/script>'; h = /<\/body>/i.test(h) ? h.replace(/<\/body>(?![\s\S]*<\/body>)/i, '  ' + tag + '\n</body>') : h + '\n' + tag; changed = true; }
+            const tag = '<script' + (/^\s*(import|export)\b/m.test(files.get(q)) ? ' type="module"' : '') + ' src="' + r2 + '"><\/script>'; h = /<\/body>/i.test(h) ? h.replace(/<\/body>(?![\s\S]*<\/body>)/i, '  ' + tag + '\n</body>') : h + '\n' + tag; }
         }
-        if(changed){ files.set(p, h); msg.content = msg.content.replace(t, h); }
+        if(h !== t) files.set(p, h);
       }
-      keepBuilt(msg, files);
     }
-    msg.content += '\n**Run it:** ' + (plan.run || 'see README.md') + '\n\nAll ' + files.size + ' files are in the zip below.';
+    // 5) check that the files fit together, fix what's safe to fix directly, and send the rest back to the model
+    let report = '';
+    if(UB){
+      const fixed = UB.autoFix(files);
+      let chk = UB.checkProject(files);
+      const rounds = 2, perRound = OWNER ? 12 : 8;
+      for(let round = 1; round <= rounds && !chk.ok; round++){
+        const todo = chk.issues.slice(0, perRound);
+        for(let j = 0; j < todo.length; j++){
+          const it = todo[j], cur = files.get(it.path) || '';
+          note('checking: fixing ' + it.path + ' (' + (j + 1) + '/' + todo.length + (round > 1 ? ', pass ' + round : '') + ')…');
+          // the files this one talks to: its imports, files named in its problems, and the pages/scripts for id problems
+          const related = new Set();
+          for(const pr of it.problems) for(const q of files.keys()) if(q !== it.path && pr.includes(q)) related.add(q);
+          if(/\.(m?js)$/i.test(it.path)) for(const im of UB.jsImports(cur)){ const r = UB.resolveRef(it.path, im.ref); if(files.has(r)) related.add(r); }
+          if(/\.html?$/i.test(it.path)) for(const q of files.keys()) if(/\.(m?js)$/i.test(q)) related.add(q);
+          const body = await generate([{ role:'system', content: BUILD_SYS }, { role:'user', content:
+            'Project ' + name + '. Request: ' + request + '\nThe contract:\n' + contract + '\n' +
+            '\nThe real API of the files ' + it.path + ' works with:' + apiCards([...related], 12000) + '\n\n' + jsRule +
+            '\n\nAn automatic check of the finished project found these problems in ' + it.path + ':\n' + it.problems.map(x=> '- ' + x).join('\n') +
+            '\n\nHere is the current ' + it.path + ':\n```\n' + cur.slice(0, 90000) + '\n```\n\nRewrite the COMPLETE fixed ' + it.path + ' so every problem is gone. Match the other files\' real names, methods and paths exactly (change this file, not them). Keep everything else that works. Reply with only one fenced code block containing the whole file.' }], it.path, 'the fix for ' + it.path);
+          if(body.trim()) files.set(it.path, body);
+          renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
+        }
+        fixed.push(...UB.autoFix(files));
+        chk = UB.checkProject(files);
+      }
+      report = chk.ok
+        ? '\n**Checked:** every import, export, script tag, element id and JSON file lines up' + (fixed.length ? ' (' + fixed.length + ' path/script fix' + (fixed.length === 1 ? '' : 'es') + ' made automatically)' : '') + '.'
+        : '\n**Check found problems it couldn\'t fix:**\n' + chk.issues.slice(0, 12).map(x=> '- `' + x.path + '`: ' + x.problems.slice(0, 3).join('; ')).join('\n') + '\n\nSay "fix the check problems" and I\'ll go through them.';
+    }
+    renderBuilt(report + '\n\n**Run it:** ' + (plan.run || 'see README.md') + '\n\nAll ' + files.size + ' files are in the zip below.');
     delete msg.building; delete msg.note; msg.buildFiles = files.size; msg.buildName = name;
     keepBuilt(msg, files); persist(); if(currentId === c.id) renderChat();
     if(typeof PROJ !== 'undefined' && PROJ && OWNER){ for(const [p, t] of files) await projSaveFile(p, new TextEncoder().encode(t)); await projTouchMeta(); toast('Also saved into your project "' + PROJ.name + '" (encrypted)'); }
     saveZip(files, name);
   }catch(e){
     delete msg.building; delete msg.note;
+    if(files.size) renderBuilt();
     if(e.message === 'stopped' || e.name === 'AbortError'){ msg.content += '\n\n_Stopped. ' + files.size + ' file(s) were written: the zip below has them._'; if(files.size){ keepBuilt(msg, files); msg.buildName = msg.buildName || 'project'; } }
     else { msg.content += (msg.content ? '\n\n' : '') + 'The project builder stopped: ' + e.message + (files.size ? '. The ' + files.size + ' file(s) written so far are in the zip below.' : ''); msg.err = !files.size; if(files.size) keepBuilt(msg, files); }
     persist(); if(currentId === c.id) renderChat();
   }finally{ if(building === myBuild) building = null; setBusy(false, c.id); if(currentId !== c.id){ renderConvs(); toast('Project ready in “' + (c.title || 'another chat') + '”', true); } }
 }
+function UB_rel(from, to){ return window.UBuild ? window.UBuild.relRef(from, to).replace(/^\.\//, '') : to; }
 // the exact files (real names, JSON included) stay with the message so its zip is right even after a reload
 function keepBuilt(msg, files){ const o = Object.fromEntries(files); if(JSON.stringify(o).length < 1.5e6) msg.builtFiles = o; }
 

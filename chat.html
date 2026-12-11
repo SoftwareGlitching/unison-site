@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1315';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1420';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-1315"></script>
+<script src="buildcheck.js?v=20261211-1420"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -1275,19 +1275,26 @@ function previewProject(files, name){
   ov.innerHTML = '<div class="fpv-bar"><span class="fpv-n"></span><span class="fpv-btns"><button class="mbtn fpv-r"><i data-lucide="rotate-ccw"></i>restart</button><button class="mbtn fpv-x"><i data-lucide="x"></i>close</button></span></div>' +
     '<iframe sandbox="allow-scripts allow-modals allow-pointer-lock" referrerpolicy="no-referrer"></iframe><div class="fpv-err"><span></span><button>Fix it</button></div>';
   document.body.appendChild(ov);
-  const fr = ov.querySelector('iframe'), bar = ov.querySelector('.fpv-err'); let errs = [];
+  const fr = ov.querySelector('iframe'), bar = ov.querySelector('.fpv-err'); let errs = [], hidden = false;
   const onMsg = ev=>{ if(ev.source !== fr.contentWindow || !ev.data || ev.data.ub !== tag || !ev.data.err) return;
-    const sp = pg.spot(ev.data.err), line = String(ev.data.err.msg).slice(0, 200) + ' (' + sp.file + (sp.line ? ' line ' + sp.line : '') + ')';
+    const sp = pg.spot(ev.data.err), line = ev.data.err.muted ? 'an error the browser hid the details of' : String(ev.data.err.msg).slice(0, 200) + ' (' + sp.file + (sp.line ? ' line ' + sp.line : '') + ')';
+    if(ev.data.err.muted) hidden = true;
     if(!errs.includes(line) && errs.length < 10) errs.push(line);
     bar.querySelector('span').textContent = '⚠ ' + errs.length + ' error' + (errs.length === 1 ? '' : 's') + ': ' + errs[0]; bar.classList.add('on'); };
   addEventListener('message', onMsg);
   const close = ()=>{ removeEventListener('message', onMsg); fr.srcdoc = ''; ov.remove(); };
-  const start = ()=>{ errs = []; bar.classList.remove('on'); fr.srcdoc = pg.html; };
+  const start = ()=>{ errs = []; hidden = false; bar.classList.remove('on'); fr.srcdoc = pg.html; };
   ov.querySelector('.fpv-n').textContent = '▶ ' + (name || 'project');
   ov.querySelector('.fpv-x').onclick = close;
   ov.querySelector('.fpv-r').onclick = start;
-  bar.querySelector('button').onclick = ()=>{ const list = errs.slice(); close();
-    const ta = $('#prompt'); ta.value = 'Fix these errors from running the project:\n' + list.map(x=> '- ' + x).join('\n'); send(); };
+  bar.querySelector('button').onclick = async ()=>{
+    let list = errs.filter(x=> !/^an error the browser hid/.test(x)); const wasHidden = hidden; close();
+    if(wasHidden){   // the browser hid the details: run it again in diagnose mode to get the real error and line
+      toast('Finding the exact error…');
+      try{ const r = await UB.runCheck(files, 4000); if(r.ran) for(const it of r.issues) for(const pb of it.problems) list.push(it.path + ': ' + pb.replace(/^throws when the page runs: /, '')); }catch(e){}
+      if(!list.length) list.push('an error happens while it runs, but the browser hid its details: read the code that runs on load, on Start, on key presses and every frame, and fix what would throw');
+    }
+    const ta = $('#prompt'); ta.value = 'Fix these errors from running the project:\n' + [...new Set(list)].map(x=> '- ' + x).join('\n'); send(); };
   ov.classList.add('on'); icons(); start();
 }
 // later versions of the same file win, so "fix app.js" then zip gives the fixed one
@@ -3356,6 +3363,7 @@ async function buildProject(c, request, resumeFrom, editBase){
             'Project ' + name + '. Request: ' + request + '\nThe contract:\n' + contract + '\n' +
             '\nThe real API of the files ' + it.path + ' works with:' + apiCards([...related], 12000) + '\n\n' + jsRule +
             '\n\nAn automatic check of the finished project found these problems in ' + it.path + ':\n' + it.problems.map(x=> '- ' + x).join('\n') +
+            (round > 1 ? '\nThese were already sent for fixing and are STILL there, so the last fix missed the real cause. Trace the error to where the value is created and fix it there; check every name, id and method against the other files.' : '') +
             (it.problems.some(x=> /^throws when the page runs/.test(x)) ? '\n(The "throws when the page runs" errors came from really opening index.html and pressing start, Space, Enter and the arrow keys. Fix the cause, for example a name that is never defined, an element that does not exist yet, or code that runs before the page is ready.)' : '') +
             '\n\nHere is the current ' + it.path + ':\n```\n' + cur.slice(0, 90000) + '\n```\n\nRewrite the COMPLETE fixed ' + it.path + ' so every problem is gone. Match the other files\' real names, methods and paths exactly (change this file, not them). Keep everything else that works. Reply with only one fenced code block containing the whole file.' }], it.path, 'the fix for ' + it.path);
           if(body.trim()){ files.set(it.path, body); if(showOnly) showOnly.add(it.path); }

@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1300';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1315';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-1300"></script>
+<script src="buildcheck.js?v=20261211-1315"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -3093,6 +3093,15 @@ async function buildProject(c, request, resumeFrom, editBase){
     else noteBase = t;
     msg.note = t; const el = currentId === c.id ? [...document.querySelectorAll('.msg.ai .bubble .mc')].pop() : null; if(el){ let n = el.querySelector('.buildnote'); if(!n){ n = document.createElement('div'); n.className = 'buildnote'; el.appendChild(n); } n.textContent = '⚙ ' + t; } };
   const files = new Map();
+  // Two model requests at a time for every stage (writing, adding missing files, repairs, updates) on every cloud
+  // model, Nemotron included; one at a time on your own Kaggle GPU, which serves a single request at once.
+  const LANES = OWNER && /^kag:/.test(activeModel() || '') ? 1 : 2;
+  const pool = async (items, fn)=>{
+    const q = items.slice(); let err = null;
+    const lane = async ()=>{ while(q.length && !err && !myBuild.stop){ const it = q.shift(); try{ await fn(it); }catch(e){ err = err || e; } } };
+    await Promise.all(Array.from({ length: LANES }, lane));
+    if(err) throw err; if(myBuild.stop) throw new Error('stopped');
+  };
   let header = '', order = [], showOnly = null;   // showOnly: an update shows just the files it changed (the zip has them all)
   const blockOf = (p, body)=>{ const cm = commentFor(p), ext = (p.split('.').pop() || '').toLowerCase(); return '\n```' + (LANG[ext] || '') + '\n' + (cm ? cm + '\n' : '') + body + '```\n'; };
   // the bubble is always rebuilt from the files, so a repaired file replaces its old version
@@ -3218,7 +3227,7 @@ async function buildProject(c, request, resumeFrom, editBase){
       const tq = targets.slice(), busyE = new Set(); let errE = null;
       const laneE = async ()=>{ while(tq.length && !errE && !myBuild.stop){ const t = tq.shift(); busyE.add(t.path); note('updating ' + [...busyE].join(' + ') + '…');
         try{ await one(t); }catch(e){ errE = errE || e; } finally{ busyE.delete(t.path); } } };
-      await Promise.all(Array.from({ length: OWNER && /^kag:/.test(activeModel() || '') ? 1 : 2 }, laneE));
+      await Promise.all(Array.from({ length: LANES }, laneE));
       if(errE) throw errE;
       if(myBuild.stop) throw new Error('stopped');
     }
@@ -3232,12 +3241,19 @@ async function buildProject(c, request, resumeFrom, editBase){
     const ready = f=> (f.uses || []).every(u=> !inPlan.has(u.from) || files.has(u.from)) &&
       (!/\.html?$/i.test(f.path) || plan.files.every(x=> /\.(html?|md)$/i.test(x.path) || files.has(x.path)));
     const stepNote = ()=> note('writing ' + [...inProg].join(' + ') + ' (' + doneN + '/' + writeList.length + ' done)…');
-    const lanes = OWNER && /^kag:/.test(activeModel() || '') ? 1 : 2;
+    const lanes = LANES;
+    // When nothing is fully ready, a lane still takes the next file whose dependencies are at least being
+    // written: it writes against the contract (the exact names each file exports), and the check-and-repair
+    // pass afterwards catches any mismatch. So both lanes stay busy from the first file to the last.
+    const started = p=> files.has(p) || inProg.has(p);
+    const soft = f=> (f.uses || []).every(u=> !inPlan.has(u.from) || started(u.from)) &&
+      (!/\.html?$/i.test(f.path) || plan.files.every(x=> /\.(html?|md)$/i.test(x.path) || started(x.path)));
     const lane = async ()=>{
       for(;;){
         if(failed || myBuild.stop) return;
         let i = queue.findIndex(ready);
-        if(i < 0){ if(!queue.length) return; if(!inProg.size) i = 0; else { await new Promise(r=> waiters.push(r)); continue; } }
+        if(i < 0) i = queue.findIndex(soft);
+        if(i < 0){ if(!queue.length) return; i = 0; }
         const f = queue.splice(i, 1)[0]; inProg.add(f.path); stepNote();
         try{ await writeOne(f); doneN++; }
         catch(e){ failed = failed || e; }
@@ -3284,13 +3300,13 @@ async function buildProject(c, request, resumeFrom, editBase){
     if(myBuild.stop) throw new Error('stopped');
     // 3) files other files import that were never written: write them with the names they're expected to export
     const firstCheck = UB ? UB.checkProject(files) : { missing: [] };
-    for(const m of firstCheck.missing.slice(0, OWNER ? 10 : 6)){
+    await pool(firstCheck.missing.slice(0, OWNER ? 10 : 6), async (m)=>{
       note('adding missing ' + m.path + '…'); order.push(m.path);
       const body = await generate([{ role:'system', content: BUILD_SYS }, { role:'user', content:'Project ' + name + '. Request: ' + request + '\nThe contract:\n' + contract +
         '\n\nOther files import ' + m.path + ' but it was never written. ' + (m.names.length ? 'They import these names from it, so it must export exactly them: ' + m.names.map(n=> n === 'default' ? 'a default export' : n).join(', ') + '. ' : '') +
         'How they use it:' + apiCards(m.usedBy, 6000) + '\n\n' + jsRule + '\nWrite the COMPLETE contents of ' + m.path + ' as one fenced code block.' }], m.path);
       files.set(m.path, body); if(showOnly) showOnly.add(m.path); renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
-    }
+    });
     // 4) make sure plain web pages actually load their CSS and JS (no build tool: index.html is opened directly)
     if(![...files.keys()].some(p=> /(^|\/)(package\.json|vite\.config|webpack\.config)/i.test(p))){
       const rel = (from, to)=>{ const a = from.split('/').slice(0, -1), b = to.split('/'); while(a.length && b.length > 1 && a[0] === b[0]){ a.shift(); b.shift(); } return '../'.repeat(a.length) + b.join('/'); };
@@ -3326,10 +3342,11 @@ async function buildProject(c, request, resumeFrom, editBase){
       const rounds = 3, perRound = OWNER ? 12 : 8;
       for(let round = 1; round <= rounds && !chk.ok; round++){
         if(myBuild.stop) throw new Error('stopped');
-        const todo = chk.issues.slice(0, perRound);
-        for(let j = 0; j < todo.length; j++){
-          const it = todo[j], cur = files.get(it.path) || '';
-          note('checking: fixing ' + it.path + ' (' + (j + 1) + '/' + todo.length + (round > 1 ? ', pass ' + round : '') + ')…');
+        const todo = chk.issues.slice(0, perRound), fixing = new Set(); let fixedN = 0;
+        const fixNote = ()=> note('checking: fixing ' + [...fixing].join(' + ') + ' (' + fixedN + '/' + todo.length + ' done' + (round > 1 ? ', pass ' + round : '') + ')…');
+        await pool(todo, async (it)=>{
+          const cur = files.get(it.path) || '';
+          fixing.add(it.path); fixNote();
           // the files this one talks to: its imports, files named in its problems, and the pages/scripts for id problems
           const related = new Set();
           for(const pr of it.problems) for(const q of files.keys()) if(q !== it.path && pr.includes(q)) related.add(q);
@@ -3342,8 +3359,9 @@ async function buildProject(c, request, resumeFrom, editBase){
             (it.problems.some(x=> /^throws when the page runs/.test(x)) ? '\n(The "throws when the page runs" errors came from really opening index.html and pressing start, Space, Enter and the arrow keys. Fix the cause, for example a name that is never defined, an element that does not exist yet, or code that runs before the page is ready.)' : '') +
             '\n\nHere is the current ' + it.path + ':\n```\n' + cur.slice(0, 90000) + '\n```\n\nRewrite the COMPLETE fixed ' + it.path + ' so every problem is gone. Match the other files\' real names, methods and paths exactly (change this file, not them). Keep everything else that works. Reply with only one fenced code block containing the whole file.' }], it.path, 'the fix for ' + it.path);
           if(body.trim()){ files.set(it.path, body); if(showOnly) showOnly.add(it.path); }
+          fixing.delete(it.path); fixedN++; if(fixing.size) fixNote();
           renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
-        }
+        });
         fixed.push(...UB.autoFix(files));
         chk = await checkAll();
       }

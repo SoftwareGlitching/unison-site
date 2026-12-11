@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1540';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1600';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-1540"></script>
+<script src="buildcheck.js?v=20261211-1600"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -1915,6 +1915,7 @@ function setBusy(on, cid){
 }
 function refreshBusy(){
   const on = BUSY.has(currentId);
+  if(on){ $('#jumplow').style.display = 'none'; sticky = true; }
   streaming = on;
   aborter = on ? (BUSY.get(currentId).aborter || null) : null;
   $('#send').style.display = on? 'none':'flex';
@@ -3215,7 +3216,25 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
   }
 }
 const BUILD_SYS_BASE = 'You are a senior software engineer. You write complete, working, production-quality code. Never leave placeholders, TODOs or "rest of the code here". Follow the user\'s request exactly. Projects are written one file at a time against a shared plan, so every file must use exactly the names, methods and relative paths the plan and the other files really have: never invent an import, export, method or element id that does not exist.';
-function extractJSON(t){ const a = t.indexOf('{'), b = t.lastIndexOf('}'); if(a < 0 || b <= a) return null; try{ return JSON.parse(t.slice(a, b + 1)); }catch(e){ return null; } }
+// The JSON object in a model reply, even with thinking, prose, braces or several code blocks around it:
+// a ```json block first, then every balanced {...} (strings respected), the biggest one that parses wins.
+function extractJSON(t){
+  t = String(t || '');
+  const tryParse = x=>{ try{ const v = JSON.parse(x); return v && typeof v === 'object' ? v : null; }catch(e){ try{ const v = JSON.parse(x.replace(/,\s*([}\]])/g, '$1')); return v && typeof v === 'object' ? v : null; }catch(_){ return null; } } };
+  for(const m of t.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/gi)){ const v = tryParse(m[1].trim()); if(v && !Array.isArray(v)) return v; }
+  let best = null, bestLen = 0;
+  for(let i = t.indexOf('{'); i >= 0 && i < t.length; i = t.indexOf('{', i + 1)){
+    let depth = 0, inStr = false, esc = false, j = i;
+    for(; j < t.length; j++){ const ch = t[j];
+      if(inStr){ if(esc) esc = false; else if(ch === '\\') esc = true; else if(ch === '"') inStr = false; continue; }
+      if(ch === '"') inStr = true; else if(ch === '{') depth++; else if(ch === '}'){ depth--; if(depth === 0) break; } }
+    if(depth !== 0) continue;
+    const len = j - i + 1; if(len <= bestLen) continue;
+    const v = tryParse(t.slice(i, j + 1)); if(v){ best = v; bestLen = len; }
+    if(bestLen > t.length * 0.5) break;
+  }
+  return best;
+}
 function stripFence(t, path){
   const m = t.match(/```[^\n]*\n([\s\S]*?)(?:\n```|$)/); let body = m ? m[1] : t;
   const first = body.split('\n', 1)[0];   // drop a leading "// path" line the model may add
@@ -3225,7 +3244,7 @@ function stripFence(t, path){
 const LANG = { js:'js', mjs:'js', cjs:'js', jsx:'jsx', ts:'ts', tsx:'tsx', py:'python', html:'html', htm:'html', css:'css', scss:'scss', json:'json', md:'md', sh:'bash', yml:'yaml', yaml:'yaml', toml:'toml', lua:'lua', luau:'lua', rb:'ruby', go:'go', rs:'rust', java:'java', kt:'kotlin', swift:'swift', php:'php', sql:'sql', xml:'xml', svg:'xml', txt:'text', env:'bash', c:'c', cpp:'cpp', cs:'csharp' };
 const commentFor = p=> /\.(html?|xml|svg|vue|svelte|md)$/i.test(p) ? '<!-- ' + p + ' -->' : /\.(py|sh|rb|ya?ml|toml|env|txt|gitignore|dockerfile|r|pl)$|(^|\/)(Dockerfile|Makefile|\.env.*)$/i.test(p) ? '# ' + p : /\.(css|scss|less)$/i.test(p) ? '/* ' + p + ' */' : /\.(lua|luau|sql)$/i.test(p) ? '-- ' + p : /\.json$/i.test(p) ? null : '// ' + p;
 // Craft rules for the two things people build most. They go into every request of a build or update of that kind.
-const GAME_GUIDE = '\n\nGAME CRAFT (follow all of it):\n' +
+const GAME_GUIDE = '\n\nGAME CRAFT (defaults: follow all of it, EXCEPT where the user asked for something different, because the user\'s words always win; e.g. if they want a phone-only game, make touch the main controls and drop what they asked to remove):\n' +
   '- Structure: one game loop with requestAnimationFrame and a fixed timestep (accumulate dt, update at 60 Hz, cap dt at 0.1 s so a background tab never explodes the physics); separate update(dt) and render().\n' +
   '- Game states: title -> playing -> paused -> game over, with a full reset function that puts EVERY value back (score, entities, timers, speed) so "Play again" works every time.\n' +
   '- Input: keyboard AND touch AND mouse from the start. Touch: on-screen buttons or a joystick for movement games, tap for one-button games; call preventDefault on touch events on the game area so the page does not scroll or zoom; never rely on hover.\n' +
@@ -3234,7 +3253,7 @@ const GAME_GUIDE = '\n\nGAME CRAFT (follow all of it):\n' +
   '- Fairness and difficulty: start easy, ramp up gradually, show the controls on the title screen, save the best score in localStorage.\n' +
   '- Collisions: correct box/circle checks, resolve overlaps so things never get stuck inside each other.\n' +
   '- Everything you write must be wired in: created at start, updated each frame, drawn, and reset on restart.';
-const WEB_GUIDE = '\n\nWEBSITE CRAFT (follow all of it):\n' +
+const WEB_GUIDE = '\n\nWEBSITE CRAFT (defaults: follow all of it, except where the user asked for something different; the user\'s words always win):\n' +
   '- Mobile first and fully responsive (test widths 360, 768 and 1280 in your head): fluid layout with CSS grid/flex, no horizontal scrolling, tap targets at least 44px, a working mobile menu (button toggles a class that the CSS really styles, closes on link tap and Escape).\n' +
   '- Real design: a clear visual identity (a distinctive palette as CSS variables, one or two good font pairings from Google Fonts with fallbacks, a type scale, generous spacing), strong hero section, consistent buttons/cards, subtle hover and focus states, smooth scrolling. Avoid generic template looks.\n' +
   '- Real, specific copy written for the subject, never lorem ipsum or "Feature 1". Images: use real image URLs only if you know they exist, otherwise CSS gradients, SVG illustrations or emoji-free icons drawn in inline SVG.\n' +
@@ -3439,7 +3458,13 @@ async function buildProject(c, request, resumeFrom, editBase){
           (!editBase && plan.requirements && plan.requirements.length ? ', starting from this one:\n' + plan.requirements.map(x=> '- ' + x).join('\n') + '\n' : '. ') +
           'Then check each item in the code: follow it from page load through start, the input handlers and every frame of the main loop. Code that is written but never created, called, updated, drawn or reset does not count, and neither does something only partly done. ' +
           'Reply with ONLY a JSON object:\n{"checklist":[{"item":"...","done":true or false,"why":"where it is, or what is missing"}],"done":true only if every item is done,"missing":"the items that are not done","change":[{"path":"file","what":"exactly what to add or change there"}],"add":[{"path":"new/file","purpose":"..."}]}' }], 8000, note, null, 'medium');
-        const v = extractJSON(rv.text) || {};
+        let v = extractJSON(rv.text);
+        if(!v){   // no usable answer: ask once more, short
+          const rv2 = await callModel([{ role:'system', content:'Reply with one JSON object only. No other text.' }, { role:'user', content:
+            'Request: "' + request + '"\nYour review of the project was:\n' + String(rv.text).slice(-6000) + '\n\nGive it as JSON: {"checklist":[{"item":"...","done":true or false,"why":"..."}],"done":true or false,"missing":"...","change":[{"path":"file","what":"..."}],"add":[]}' }], 3000, note, null, 'low');
+          v = extractJSON(rv2.text);
+        }
+        v = v || {};
         if(Array.isArray(v.checklist) && v.checklist.some(x=> x && x.done === false)) v.done = false;   // one unfinished item means not done
         if(v.done === false && !v.missing && Array.isArray(v.checklist)) v.missing = v.checklist.filter(x=> x && x.done === false).map(x=> x.item + (x.why ? ' (' + x.why + ')' : '')).join('; ');
         if(v.done === true){ reviewed = 'done'; break; }
@@ -3600,13 +3625,16 @@ async function buildProject(c, request, resumeFrom, editBase){
         // what the user asked for that a code search can confirm: phone controls
         const asked = request + ' ' + ((plan && plan.requirements) || []).join(' ');
         const reqIssues = [];
-        if(/\b(touch|mobile|phone|iphone|ipad|android|joystick|on-?screen (controls?|buttons?|joystick|pad)|tap)\b/i.test(asked)){
-          const js = [...files].filter(([p])=> /\.(m?js|html?)$/i.test(p)).map(([, t])=> t).join('\n');
-          if(!/touchstart|touchmove|pointerdown|pointermove|PointerEvent|ontouchstart/i.test(js)){
-            const main = [...files].filter(([p])=> /\.m?js$/i.test(p)).sort((a, b)=> /input|control/i.test(b[0]) - /input|control/i.test(a[0]) || b[1].length - a[1].length)[0];
-            if(main) reqIssues.push({ path: main[0], problems: ['the user asked for touch / on-screen controls for phones, but nothing in the project handles touch (no touchstart, touchmove or pointer events). Add them: an on-screen joystick or buttons drawn over the game that move and act exactly like the keyboard, shown on touch devices, with preventDefault so the page does not scroll.'] });
-          }
-        }
+        const codeAll = [...files].filter(([p])=> /\.(m?js|html?)$/i.test(p)).map(([, t])=> t).join('\n');
+        const mainJS = ()=> ([...files].filter(([p])=> /\.m?js$/i.test(p)).sort((a, b)=> /input|control|touch|joystick/i.test(b[0]) - /input|control|touch|joystick/i.test(a[0]) || b[1].length - a[1].length)[0] || [])[0];
+        const need = (msg)=>{ const p = mainJS(); if(p) reqIssues.push({ path: p, problems: [msg] }); };
+        if(/\b(touch|mobile|phone|iphone|ipad|android|joystick|on-?screen (controls?|buttons?|joystick|pad)|tap)\b/i.test(asked) &&
+           !/touchstart|touchmove|pointerdown|pointermove|PointerEvent|ontouchstart/i.test(codeAll))
+          need('the user asked for touch / on-screen controls for phones, but nothing in the project handles touch (no touchstart, touchmove or pointer events). Add them: an on-screen joystick and buttons drawn over the game that do everything the keyboard does, with preventDefault so the page does not scroll.');
+        if(/joystick|thumb ?stick|analog stick/i.test(asked) && !/joystick|thumb ?stick|analog ?stick|virtual ?stick/i.test(codeAll))
+          need('the user asked for an on-screen JOYSTICK to move, and there is none. Add a real virtual joystick: a base circle and a knob that follows the thumb (touchstart/touchmove/touchend or pointer events, tracked by touch identifier so other buttons work at the same time), giving a direction and strength that move the player every frame, drawn over the game in the lower left, with on-screen action buttons in the lower right for every action (attack, interact, inventory, sprint, etc.).');
+        if(/\b(remove|no|without|drop|get rid of)\b[^.\n]{0,30}\b(wasd|keyboard|keys)\b/i.test(asked) && /['"`](Key[WASD]|[wasd])['"`]/.test(codeAll))
+          need('the user asked to REMOVE the WASD / keyboard controls, but the code still reads the W, A, S, D keys. Take them out and make the on-screen controls the way to play.');
         const byPath = new Map();
         for(const it of [...st.issues, ...(rt.issues || []), ...reqIssues]){ if(!byPath.has(it.path)) byPath.set(it.path, []); byPath.get(it.path).push(...it.problems); }
         const issues = [...byPath].map(([path, problems])=> ({ path, problems }));

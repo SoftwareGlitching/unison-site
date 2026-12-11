@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1510';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1540';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-1510"></script>
+<script src="buildcheck.js?v=20261211-1540"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -576,6 +576,7 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:300;
   #box::before{display:none}
   #box .cbtn{width:34px;height:34px;order:0}
   #prompt{order:2;flex:1 1 calc(100% - 60px);min-width:0;padding-left:4px}
+  #composer{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:rgba(2,5,3,.96)!important}
   #send,#stopbtn{order:3}
 }
 .buildnote{font:12px var(--mono);color:#39ffd0;margin-bottom:8px;text-shadow:0 0 8px rgba(57,255,208,.5);animation:blink 1.2s steps(1) infinite}
@@ -2193,14 +2194,33 @@ async function stream(c, depth){
   const warmStop = ()=>{ gotByte = true; if(warmTimer){ clearTimeout(warmTimer); warmTimer = null; } };
   warmTimer = setTimeout(warmTick, kag ? 2000 : 700);
 
-  const paint = ts=>{
-    // redraw less often as the reply grows: re-reading a long reply many times a second froze some phones
-    if(ts - lastPaint < Math.min(140 + acc.length / 25, 700)) return;
-    lastPaint = ts; reattach();
-    if(!acc.trim()) return;   // nothing to show yet: keep the blue "UNISON is thinking…" line
-    mc.innerHTML = md(acc) + '<span class="caret"></span>'; liveCode(mc);
+  // Smooth display: the words flow in steadily (a small typewriter that always catches up with what has arrived),
+  // while the full formatting is redone only every so often (long replies re-render less, so phones never freeze).
+  // In between, the newest words are added as plain text, inside the open code block when there is one.
+  let shownLen = 0, mdLen = 0, rafOn = false, tailNode = null;
+  const frame = ts=>{
+    rafOn = false;
+    if(!BUSY.has(c.id) || !acc.trim()) return;   // finished (the final view takes over) or nothing yet: keep the blue status
+    if(!reattach()) return;
+    if(shownLen > acc.length) shownLen = acc.length;
+    shownLen += Math.max(2, Math.ceil((acc.length - shownLen) * 0.16));
+    if(shownLen > acc.length) shownLen = acc.length;
+    if(ts - lastPaint >= Math.min(150 + shownLen / 25, 700) || !mc.querySelector('.caret')){
+      lastPaint = ts; mdLen = shownLen; tailNode = null;
+      mc.innerHTML = md(acc.slice(0, mdLen)) + '<span class="caret"></span>'; liveCode(mc);
+    }else if(shownLen > mdLen){
+      const inCode = (acc.slice(0, mdLen).match(/```/g) || []).length % 2 === 1;
+      const host = inCode ? ([...mc.querySelectorAll('pre code')].pop() || mc) : mc;
+      if(!tailNode || tailNode.parentNode !== host){ tailNode = document.createTextNode(''); const car = mc.querySelector('.caret');
+        if(host === mc && car) mc.insertBefore(tailNode, car); else host.appendChild(tailNode); }
+      tailNode.data = acc.slice(mdLen, shownLen);
+      if(inCode) liveCode(mc);
+    }
     (currentId === c.id && scrollBottom());
+    if(shownLen < acc.length) kick();
   };
+  const kick = ()=>{ if(!rafOn){ rafOn = true; requestAnimationFrame(frame); } };
+  const paint = ()=> kick();
 
   const onPayload = j=>{
     if(cloud){
@@ -2462,7 +2482,10 @@ async function connectCloud(showToast){
     try{   // live AI Horde models (owner-only route on the relay)
       const r = await fetch(SITE_CFG.cloud.replace(/\/+$/,'') + '/models', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + LICENSE.key }, body:'{}' });
       if(r.ok && SITE_CFG.unverified){ const j = await r.json(); HORDE_IMAGE = j.horde_image || [];
-        models = models.concat((j.horde_text || []).filter(m=> KEEP_RX.test(m.name)).map(m=> ({ name:'horde:' + m.name, size:0, price:'AI Horde · ' + m.workers + ' worker' + (m.workers===1?'':'s') }))); }
+        // 🧪 test models: free uncensored community models on AI Horde volunteer GPUs. NOT in TRUSTED.md (the
+        // volunteers can read prompts): owner only, and only while test mode is on in Cloudflare (ALLOW_UNVERIFIED).
+        models = models.concat([{ name:'horde:abl', size:0, price:'🧪 test · not verified · AI Horde auto-pick: fastest uncensored community model (volunteers can read prompts)' }]);
+        models = models.concat((j.horde_text || []).filter(m=> KEEP_RX.test(m.name)).map(m=> ({ name:'horde:' + m.name, size:0, price:'🧪 test · not verified · AI Horde · ' + m.workers + ' worker' + (m.workers===1?'':'s') }))); }
     }catch(e){}
     models = models.concat(await findLocalServers());
     refreshGpu();
@@ -2624,6 +2647,12 @@ function autoGrow(){
   ta.style.height = Math.min(ta.scrollHeight, 180) + 'px';
 }
 ta.addEventListener('input', autoGrow);
+// iPhone sometimes draws the text cursor where the box was before the keyboard moved the page (up in the
+// button row). Re-placing the cursor once the layout has settled makes Safari draw it in the right spot.
+const recaret = ()=> requestAnimationFrame(()=> requestAnimationFrame(()=>{ if(document.activeElement !== ta) return;
+  const a = ta.selectionStart, b = ta.selectionEnd; try{ ta.setSelectionRange(a, b); }catch(e){} }));
+ta.addEventListener('focus', ()=>{ recaret(); setTimeout(recaret, 350); });
+if(window.visualViewport) visualViewport.addEventListener('resize', ()=>{ if(document.activeElement === ta) recaret(); });
 const TOUCH_KB = matchMedia('(pointer:coarse)').matches || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
 ta.setAttribute('enterkeyhint', TOUCH_KB ? 'enter' : 'send');
 ta.addEventListener('keydown', e=>{
@@ -3336,12 +3365,14 @@ async function buildProject(c, request, resumeFrom, editBase){
       const r = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
         (webCtx ? 'The request: ' + request + webCtx + '\n\n' : '') + 'Plan this project and reply with ONLY a JSON object, no other text:\n' +
         '{"name":"short-folder-name","summary":"2-3 sentences","stack":"languages/frameworks","modules":"esm or classic",' +
+        '"requirements":["every separate thing the user asked for, one short item each, nothing left out: each feature, control (keyboard, touch, on-screen joystick or buttons), screen, mechanic, style, platform and number they mentioned"],' +
         '"files":[{"path":"relative/path.ext","purpose":"what it contains","exports":["ClassName: method(args), method(args)","functionName(args)"],"uses":[{"from":"other/file.ext","names":["ClassName"]}],"ids":["element-id"]}],' +
         '"run":"exact steps to run it"}\n' +
         'Each file is written separately, one at a time, against this plan, so the plan is a contract and must be exact:\n' +
         '- "exports": every name the file provides to other files (for a class, its public methods with arguments).\n' +
         '- "uses": for each other project file it relies on, exactly which of that file\'s exports it uses. Every name in "uses" must appear in that file\'s "exports".\n' +
         '- "ids": for an HTML page, every element id its scripts look up.\n' +
+        '- "requirements": the user\'s checklist. Read the request word by word; if they listed things, every item becomes a requirement. Each one must be assigned to the files that build it.\n' +
         '- "modules" (browser JavaScript): "esm" means every .js file uses import/export with relative paths and the page loads only the entry file with <script type="module">; "classic" means no import/export, scripts loaded in order with plain <script> tags and shared through the names in "exports". Pick one and keep to it.\n' +
         '- Data files (.json) hold only data. Load them with fetch(), never import.\n' +
         'Include EVERY file needed for it to run (entry points, components, styles, config such as package.json or requirements.txt, assets written as code like SVG) plus README.md. At most ' + maxFiles + ' files. Prefer fewer files over many tiny ones, but keep each under about 500 lines.\n\nRequest: ' + request }], 16000, note, null, 'medium');
@@ -3359,7 +3390,9 @@ async function buildProject(c, request, resumeFrom, editBase){
     const esm = String(plan.modules || '').toLowerCase() !== 'classic';
     const name = cleanPath(plan.name || '').replace(/\//g, '-') || 'project'; msg.buildName = name;
     const planText = plan.files.map(f=> '- ' + f.path + ': ' + f.purpose).join('\n');
-    const contract = UB ? UB.contractText(plan) : planText;
+    plan.requirements = (Array.isArray(plan.requirements) ? plan.requirements : []).map(x=> String(x).trim().slice(0, 200)).filter(Boolean).slice(0, 40);
+    const checklist = plan.requirements.length ? '\n\nTHE USER\'S CHECKLIST (every item must really work in the finished project; build the items that belong to this file completely):\n' + plan.requirements.map(x=> '- ' + x).join('\n') : '';
+    const contract = (UB ? UB.contractText(plan) : planText) + checklist;
     const writeList = UB ? UB.writeOrder(plan) : plan.files;
     order = plan.files.map(f=> f.path);
     header = '**' + name + '**: ' + (plan.summary || '') + '\n\nPlan (' + plan.files.length + ' files):\n' + planText + '\n';
@@ -3402,9 +3435,13 @@ async function buildProject(c, request, resumeFrom, editBase){
           const block = '\n--- ' + p + ' ---\n' + t; if(block.length <= vb){ view += block; vb -= block.length; } else if(UB) view += '\n--- ' + p + ' (its API) ---\n' + UB.apiSummary(p, t); }
         const rv = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
           (editBase ? 'The user asked for this change to their project: "' : 'The user asked for this project: "') + request + '"\nThe project now:' + view +
-          '\n\nCheck carefully whether the project now FULLY does what the user asked, and that it really happens when it runs: follow the code from page load through start, the input handlers and every frame of the main loop. ' +
-          'Code that is written but never created, called, updated, drawn or reset does not count. Reply with ONLY a JSON object:\n{"done":true or false,"missing":"what is still missing or not wired in","change":[{"path":"file","what":"exactly what to add or change there"}],"add":[{"path":"new/file","purpose":"..."}]}' }], 6000, note, null, 'medium');
+          '\n\nFirst make the checklist: every separate thing the user asked for, one item each, nothing left out (if they listed things, every listed item; controls such as touch, on-screen joystick or buttons count as items)' +
+          (!editBase && plan.requirements && plan.requirements.length ? ', starting from this one:\n' + plan.requirements.map(x=> '- ' + x).join('\n') + '\n' : '. ') +
+          'Then check each item in the code: follow it from page load through start, the input handlers and every frame of the main loop. Code that is written but never created, called, updated, drawn or reset does not count, and neither does something only partly done. ' +
+          'Reply with ONLY a JSON object:\n{"checklist":[{"item":"...","done":true or false,"why":"where it is, or what is missing"}],"done":true only if every item is done,"missing":"the items that are not done","change":[{"path":"file","what":"exactly what to add or change there"}],"add":[{"path":"new/file","purpose":"..."}]}' }], 8000, note, null, 'medium');
         const v = extractJSON(rv.text) || {};
+        if(Array.isArray(v.checklist) && v.checklist.some(x=> x && x.done === false)) v.done = false;   // one unfinished item means not done
+        if(v.done === false && !v.missing && Array.isArray(v.checklist)) v.missing = v.checklist.filter(x=> x && x.done === false).map(x=> x.item + (x.why ? ' (' + x.why + ')' : '')).join('; ');
         if(v.done === true){ reviewed = 'done'; break; }
         if(v.done !== false) break;
         reviewed = String(v.missing || 'not everything you asked for').slice(0, 300);
@@ -3560,8 +3597,18 @@ async function buildProject(c, request, resumeFrom, editBase){
         let rt = { ran:false, issues:[] };
         if(UB.runCheck){ note('running it to look for errors…'); try{ rt = await UB.runCheck(new Map([...files, ...assets]), 4500); }catch(e){} }
         if(rt.ran) ranIt = true;
+        // what the user asked for that a code search can confirm: phone controls
+        const asked = request + ' ' + ((plan && plan.requirements) || []).join(' ');
+        const reqIssues = [];
+        if(/\b(touch|mobile|phone|iphone|ipad|android|joystick|on-?screen (controls?|buttons?|joystick|pad)|tap)\b/i.test(asked)){
+          const js = [...files].filter(([p])=> /\.(m?js|html?)$/i.test(p)).map(([, t])=> t).join('\n');
+          if(!/touchstart|touchmove|pointerdown|pointermove|PointerEvent|ontouchstart/i.test(js)){
+            const main = [...files].filter(([p])=> /\.m?js$/i.test(p)).sort((a, b)=> /input|control/i.test(b[0]) - /input|control/i.test(a[0]) || b[1].length - a[1].length)[0];
+            if(main) reqIssues.push({ path: main[0], problems: ['the user asked for touch / on-screen controls for phones, but nothing in the project handles touch (no touchstart, touchmove or pointer events). Add them: an on-screen joystick or buttons drawn over the game that move and act exactly like the keyboard, shown on touch devices, with preventDefault so the page does not scroll.'] });
+          }
+        }
         const byPath = new Map();
-        for(const it of [...st.issues, ...(rt.issues || [])]){ if(!byPath.has(it.path)) byPath.set(it.path, []); byPath.get(it.path).push(...it.problems); }
+        for(const it of [...st.issues, ...(rt.issues || []), ...reqIssues]){ if(!byPath.has(it.path)) byPath.set(it.path, []); byPath.get(it.path).push(...it.problems); }
         const issues = [...byPath].map(([path, problems])=> ({ path, problems }));
         return { ok: !issues.length, issues, ran: rt.ran };
       };

@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1830';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1430';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-1830"></script>
+<script src="buildcheck.js?v=20261211-1430"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -1958,7 +1958,7 @@ async function send(){
     const prev = [...c.messages].reverse().find(m=> m.role === 'assistant' && m.buildPlan);
     const lastAI = [...c.messages].reverse().find(m=> m.role === 'assistant' && m !== um);
     if(prev && !prev.buildDone && (lastAI === prev || (lastAI && lastAI.err))){ prev.buildDone = true; persist(); return buildProject(c, prev.buildRequest || text, prev); }
-    if(lastAI && lastAI.buildEdit && lastAI.buildMissing && !(typeof PROJ !== 'undefined' && PROJ)){   // an update the review said isn't finished
+    if(lastAI && lastAI.buildMissing && lastAI.buildDone && !(typeof PROJ !== 'undefined' && PROJ)){   // an update the review said isn't finished
       const i = c.messages.indexOf(lastAI), miss = lastAI.buildMissing; delete lastAI.buildMissing; persist(); await ensureAssets(c);
       return buildProject(c, (lastAI.buildRequest || '') + '\nNot finished yet: ' + miss, null, { files: projectAt(c, i), plan: lastAI.buildPlan, name: lastAI.buildName, assetList: c.messages.slice(0, i + 1).flatMap(m=> m.assetList || []) });
     }
@@ -3339,6 +3339,56 @@ async function buildProject(c, request, resumeFrom, editBase){
     const jsRule = esm
       ? 'JavaScript uses ES modules: import other project files with relative paths from this file\'s folder (for example "./math.js" or "../core/math.js"), import only names that file really exports, and export exactly the names in this file\'s "exports".'
       : 'JavaScript is classic scripts: no import or export. Share code only through the global names listed in the contract.';
+    // shared by updates and new builds: rewrite one file completely, and the review that checks the request is done
+    let why = '';
+    const fixPath = p=>{ p = cleanPath(p || ''); if(files.has(p)) return p; const hit = [...files.keys()].filter(q=> q.split('/').pop() === p.split('/').pop()); return hit.length === 1 ? hit[0] : p; };
+    const one = async (t, extra)=>{
+      let ctx = '', budget = 90000;
+      const rank = p=> (t.what.includes(p.split('/').pop()) ? 0 : /\.html?$/i.test(p) ? 1 : /\.css$/i.test(p) ? 2 : 3);
+      for(const p of [...files.keys()].filter(p=> p !== t.path && !/\.md$/i.test(p)).sort((a, b)=> rank(a) - rank(b))){
+        const txt = files.get(p), block = '\n--- ' + p + ' ---\n' + txt;
+        if(block.length <= budget){ ctx += block; budget -= block.length; } else if(UB){ ctx += '\n--- ' + p + ' (its API) ---\n' + UB.apiSummary(p, txt); } }
+      const curT = files.get(t.path) || '';
+      const modRule = /\.(m?js)$/i.test(t.path) ? '\n' + jsRule : '';
+      const body = await generate([{ role:'system', content: BUILD_SYS }, { role:'user', content:
+        'Project ' + name + '. The other files, as they are now:' + ctx + '\n\nThe user asked: "' + request + '"' + (webCtx ? webCtx.slice(0, 7000) : '') + (why ? '\nThe cause and the fix: ' + why : '') +
+        '\nWhat to do in ' + t.path + ': ' + t.what + (extra || '') + modRule + '\n\n' +
+        (t.isNew ? 'Write the COMPLETE new file ' + t.path + '.' : 'Here is the current ' + t.path + ':\n```\n' + curT.slice(0, 90000) + '\n```\n\nRewrite the COMPLETE updated ' + t.path + '.') +
+        ' Keep everything else in it working exactly as it does now and change only what this needs. Use the real names, ids, classes and paths from the other files. ' +
+        'Write out the ENTIRE file: never "...", "rest unchanged" or "existing code here" placeholders, because your reply replaces the file exactly as written. Reply with only one fenced code block containing the whole file.' }], t.path, 'the change to ' + t.path);
+      // a reply that dropped part of the file ("// ... rest of the code unchanged") would delete working code: ask again
+      const cut = !t.isNew && curT.length > 400 && (body.length < curT.length * 0.6 ||
+        /(\.\.\.|…)\s*(rest|remaining|existing|other|previous|same|unchanged|keep)|(rest|remainder) of (the )?(code|file|functions?)|(existing|previous|original|other) (code|functions?|methods?) (here|unchanged|stays?|remains?)|\(unchanged\)|unchanged from before/i.test(body));
+      if(cut && !extra) return one(t, '\nYOUR LAST REPLY LEFT PARTS OUT OR SHORTENED THE FILE. Return the whole file, every line of it, with the change made.');
+      if(cut) return;    // still cut down: keep the working file rather than break it
+      if(body.trim() && body !== curT){ files.set(t.path, body); if(showOnly) showOnly.add(t.path); }
+      renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
+    };
+    const review = async ()=>{
+      // 1c) did it really do what was asked? A reviewer pass follows the code from load to the main loop; anything
+      //     missing or never called gets one more targeted round, so "add obstacles" means obstacles you can see.
+      for(let rr = 0; rr < 2; rr++){
+        note('checking that it does what you asked…');
+        let view = '', vb = 110000;
+        for(const [p, t] of [...files].sort((a, b)=> (showOnly ? showOnly.has(b[0]) - showOnly.has(a[0]) : 0))){ if(/\.md$/i.test(p)) continue;
+          const block = '\n--- ' + p + ' ---\n' + t; if(block.length <= vb){ view += block; vb -= block.length; } else if(UB) view += '\n--- ' + p + ' (its API) ---\n' + UB.apiSummary(p, t); }
+        const rv = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
+          (editBase ? 'The user asked for this change to their project: "' : 'The user asked for this project: "') + request + '"\nThe project now:' + view +
+          '\n\nCheck carefully whether the project now FULLY does what the user asked, and that it really happens when it runs: follow the code from page load through start, the input handlers and every frame of the main loop. ' +
+          'Code that is written but never created, called, updated, drawn or reset does not count. Reply with ONLY a JSON object:\n{"done":true or false,"missing":"what is still missing or not wired in","change":[{"path":"file","what":"exactly what to add or change there"}],"add":[{"path":"new/file","purpose":"..."}]}' }], 6000, note, null, 'medium');
+        const v = extractJSON(rv.text) || {};
+        if(v.done === true){ reviewed = 'done'; break; }
+        if(v.done !== false) break;
+        reviewed = String(v.missing || 'not everything you asked for').slice(0, 300);
+        const more = [...(Array.isArray(v.change) ? v.change : []).map(t=> ({ path: fixPath(t.path), what: String(t.what || '') })),
+                      ...(Array.isArray(v.add) ? v.add : []).map(t=> ({ path: cleanPath(t.path || ''), what: 'a new file: ' + String(t.purpose || ''), isNew: true }))]
+          .filter((t, i, a)=> t.path && (t.isNew ? !files.has(t.path) : files.has(t.path)) && a.findIndex(x=> x.path === t.path) === i).slice(0, 6);
+        if(!more.length) break;
+        for(const t of more) if(t.isNew){ plan.files.push({ path:t.path, purpose:t.what, exports:[], uses:[], ids:[] }); order.push(t.path); }
+        const missing = String(v.missing || '').slice(0, 600);
+        await pool(more, async (t)=>{ note('finishing: ' + t.path + '…'); await one({ ...t, what: t.what + (missing ? '\n(Still missing: ' + missing + ')' : '') }); });
+      }
+    };
     // 1b) an update: read the whole project, find the real cause, and rewrite only the files that must change
     if(editBase){
       showOnly = new Set();
@@ -3359,68 +3409,23 @@ async function buildProject(c, request, resumeFrom, editBase){
         '(for example in a game: create the objects, update them every frame, draw them, check collisions, count the score, show it, reset on restart). A feature that is written but never called does nothing. ' +
         'Reply with ONLY a JSON object, no other text:\n{"summary":"one or two sentences: the cause and the fix","change":[{"path":"existing/file.ext","what":"exactly what to change in it"}],"add":[{"path":"new/file.ext","purpose":"what it contains"}]}' }], 8000, note, null, 'medium');
       const pj = extractJSON(pr.text) || {};
-      const fixPath = p=>{ p = cleanPath(p || ''); if(files.has(p)) return p; const hit = [...files.keys()].filter(q=> q.split('/').pop() === p.split('/').pop()); return hit.length === 1 ? hit[0] : p; };
       let targets = [...(Array.isArray(pj.change) ? pj.change : []).map(t=> ({ path: fixPath(t.path), what: String(t.what || '') })),
                      ...(Array.isArray(pj.add) ? pj.add : []).map(t=> ({ path: cleanPath(t.path || ''), what: 'a new file: ' + String(t.purpose || ''), isNew: true }))]
         .filter((t, i, a)=> t.path && (t.isNew ? !files.has(t.path) : files.has(t.path)) && a.findIndex(x=> x.path === t.path) === i);
       if(!targets.length) targets = [...files.keys()].filter(p=> /\.(m?js|css|html?)$/i.test(p)).slice(0, 4)
         .map(p=> ({ path:p, what:'make the change the user asked for if it involves this file; if it does not, return the file exactly as it is' }));
       targets = targets.slice(0, OWNER ? 12 : 8);
-      const why = String(pj.summary || '').trim().slice(0, 700);
+      why = String(pj.summary || '').trim().slice(0, 700);
       for(const t of targets) if(t.isNew){ plan.files.push({ path:t.path, purpose:t.what, exports:[], uses:[], ids:[] }); order.push(t.path); }
       header = '**' + name + '** updated' + (why ? ': ' + why : '') + '\n';
       renderBuilt(); paintBuild();
-      const one = async (t, extra)=>{
-        let ctx = '', budget = 90000;
-        const rank = p=> (t.what.includes(p.split('/').pop()) ? 0 : /\.html?$/i.test(p) ? 1 : /\.css$/i.test(p) ? 2 : 3);
-        for(const p of [...files.keys()].filter(p=> p !== t.path && !/\.md$/i.test(p)).sort((a, b)=> rank(a) - rank(b))){
-          const txt = files.get(p), block = '\n--- ' + p + ' ---\n' + txt;
-          if(block.length <= budget){ ctx += block; budget -= block.length; } else if(UB){ ctx += '\n--- ' + p + ' (its API) ---\n' + UB.apiSummary(p, txt); } }
-        const curT = files.get(t.path) || '';
-        const modRule = /\.(m?js)$/i.test(t.path) ? '\n' + jsRule : '';
-        const body = await generate([{ role:'system', content: BUILD_SYS }, { role:'user', content:
-          'Project ' + name + '. The other files, as they are now:' + ctx + '\n\nThe user asked: "' + request + '"' + (webCtx ? webCtx.slice(0, 7000) : '') + (why ? '\nThe cause and the fix: ' + why : '') +
-          '\nWhat to do in ' + t.path + ': ' + t.what + (extra || '') + modRule + '\n\n' +
-          (t.isNew ? 'Write the COMPLETE new file ' + t.path + '.' : 'Here is the current ' + t.path + ':\n```\n' + curT.slice(0, 90000) + '\n```\n\nRewrite the COMPLETE updated ' + t.path + '.') +
-          ' Keep everything else in it working exactly as it does now and change only what this needs. Use the real names, ids, classes and paths from the other files. ' +
-          'Write out the ENTIRE file: never "...", "rest unchanged" or "existing code here" placeholders, because your reply replaces the file exactly as written. Reply with only one fenced code block containing the whole file.' }], t.path, 'the change to ' + t.path);
-        // a reply that dropped part of the file ("// ... rest of the code unchanged") would delete working code: ask again
-        const cut = !t.isNew && curT.length > 400 && (body.length < curT.length * 0.6 ||
-          /(\.\.\.|…)\s*(rest|remaining|existing|other|previous|same|unchanged|keep)|(rest|remainder) of (the )?(code|file|functions?)|(existing|previous|original|other) (code|functions?|methods?) (here|unchanged|stays?|remains?)|\(unchanged\)|unchanged from before/i.test(body));
-        if(cut && !extra) return one(t, '\nYOUR LAST REPLY LEFT PARTS OUT OR SHORTENED THE FILE. Return the whole file, every line of it, with the change made.');
-        if(cut) return;    // still cut down: keep the working file rather than break it
-        if(body.trim() && body !== curT){ files.set(t.path, body); showOnly.add(t.path); }
-        renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
-      };
       const tq = targets.slice(), busyE = new Set(); let errE = null;
       const laneE = async ()=>{ while(tq.length && !errE && !myBuild.stop){ const t = tq.shift(); busyE.add(t.path); note('updating ' + [...busyE].join(' + ') + '…');
         try{ await one(t); }catch(e){ errE = errE || e; } finally{ busyE.delete(t.path); } } };
       await Promise.all(Array.from({ length: LANES }, laneE));
       if(errE) throw errE;
       if(myBuild.stop) throw new Error('stopped');
-      // 1c) did it really do what was asked? A reviewer pass follows the code from load to the main loop; anything
-      //     missing or never called gets one more targeted round, so "add obstacles" means obstacles you can see.
-      for(let rr = 0; rr < 2; rr++){
-        note('checking that it does what you asked…');
-        let view = '', vb = 110000;
-        for(const [p, t] of [...files].sort((a, b)=> (showOnly.has(b[0]) - showOnly.has(a[0])))){ if(/\.md$/i.test(p)) continue;
-          const block = '\n--- ' + p + ' ---\n' + t; if(block.length <= vb){ view += block; vb -= block.length; } else if(UB) view += '\n--- ' + p + ' (its API) ---\n' + UB.apiSummary(p, t); }
-        const rv = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
-          'The user asked for this change to their project: "' + request + '"\nThe project now:' + view +
-          '\n\nCheck carefully whether the project now FULLY does what the user asked, and that it really happens when it runs: follow the code from page load through start, the input handlers and every frame of the main loop. ' +
-          'Code that is written but never created, called, updated, drawn or reset does not count. Reply with ONLY a JSON object:\n{"done":true or false,"missing":"what is still missing or not wired in","change":[{"path":"file","what":"exactly what to add or change there"}],"add":[{"path":"new/file","purpose":"..."}]}' }], 6000, note, null, 'medium');
-        const v = extractJSON(rv.text) || {};
-        if(v.done === true){ reviewed = 'done'; break; }
-        if(v.done !== false) break;
-        reviewed = String(v.missing || 'not everything you asked for').slice(0, 300);
-        const more = [...(Array.isArray(v.change) ? v.change : []).map(t=> ({ path: fixPath(t.path), what: String(t.what || '') })),
-                      ...(Array.isArray(v.add) ? v.add : []).map(t=> ({ path: cleanPath(t.path || ''), what: 'a new file: ' + String(t.purpose || ''), isNew: true }))]
-          .filter((t, i, a)=> t.path && (t.isNew ? !files.has(t.path) : files.has(t.path)) && a.findIndex(x=> x.path === t.path) === i).slice(0, 6);
-        if(!more.length) break;
-        for(const t of more) if(t.isNew){ plan.files.push({ path:t.path, purpose:t.what, exports:[], uses:[], ids:[] }); order.push(t.path); }
-        const missing = String(v.missing || '').slice(0, 600);
-        await pool(more, async (t)=>{ note('finishing: ' + t.path + '…'); await one({ ...t, what: t.what + (missing ? '\n(Still missing: ' + missing + ')' : '') }); });
-      }
+      await review();
     }
     // 2) write every file, dependencies first, each against the contract and the real APIs of what's already written
     //    Two files at a time once their dependencies are written (one on your own GPU), so a project builds
@@ -3498,6 +3503,9 @@ async function buildProject(c, request, resumeFrom, editBase){
         'How they use it:' + apiCards(m.usedBy, 6000) + '\n\n' + jsRule + '\nWrite the COMPLETE contents of ' + m.path + ' as one fenced code block.' }], m.path);
       files.set(m.path, body); if(showOnly) showOnly.add(m.path); renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
     });
+    // 3b) a new build gets the same review: everything asked for exists AND is wired in (a script that only exports
+    //     init() and never calls it, a button with no handler, a feature drawn but never updated)
+    if(!editBase) await review();
     // 4) make sure plain web pages actually load their CSS and JS (no build tool: index.html is opened directly)
     if(![...files.keys()].some(p=> /(^|\/)(package\.json|vite\.config|webpack\.config)/i.test(p))){
       const rel = (from, to)=>{ const a = from.split('/').slice(0, -1), b = to.split('/'); while(a.length && b.length > 1 && a[0] === b[0]){ a.shift(); b.shift(); } return '../'.repeat(a.length) + b.join('/'); };
@@ -3573,9 +3581,9 @@ async function buildProject(c, request, resumeFrom, editBase){
     renderBuilt(editBase
       ? (showOnly.size ? '' : '\nNothing needed changing in the files.') + report +
         (reviewed === 'done' ? ' A final review followed the code from start to the main loop and confirmed it does what you asked.' : reviewed ? '\n\n**May still be missing:** ' + reviewed + '. Say "keep going" or describe what you see and I\'ll finish it.' : '') + '\n\n' + (canRun ? 'Tap **run it** below to try it right here. ' : '') + 'The zip has the whole updated project (' + files.size + ' files).'
-      : report + '\n\n**Run it:** ' + (canRun ? 'tap **run it** below to try it right here, or ' : '') + (plan.run || 'see README.md') + '\n\nAll ' + files.size + ' files are in the zip below.');
+      : report + (reviewed === 'done' ? ' A final review followed the code from start to finish and confirmed everything you asked for is there and wired in.' : reviewed ? '\n\n**May still be missing:** ' + reviewed + '. Say "keep going" or describe what you see and I\'ll finish it.' : '') + '\n\n**Run it:** ' + (canRun ? 'tap **run it** below to try it right here, or ' : '') + (plan.run || 'see README.md') + '\n\nAll ' + files.size + ' files are in the zip below.');
     delete msg.building; delete msg.note; msg.buildFiles = files.size; msg.buildName = name; msg.buildDone = true;
-    if(editBase && reviewed && reviewed !== 'done') msg.buildMissing = reviewed;
+    if(reviewed && reviewed !== 'done') msg.buildMissing = reviewed;
     keepBuilt(msg, files); persist(); if(currentId === c.id) renderChat();
     if(typeof PROJ !== 'undefined' && PROJ && OWNER){ for(const [p, t] of files) await projSaveFile(p, new TextEncoder().encode(t)); await projTouchMeta(); toast('Also saved into your project "' + PROJ.name + '" (encrypted)'); }
     if(!editBase) saveZip(new Map([...files, ...assets]), name);

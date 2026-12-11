@@ -192,6 +192,40 @@ function checkProject(filesIn){
         ', but no CSS rule styles ' + (unstyled.length > 1 ? 'them' : 'it') + ', so nothing changes on screen (a menu that never opens, a panel that never shows). Use the class names the CSS really styles, or add the CSS rules for these.');
     }
   }
+  // scripts the page loads that only export functions and never run them ("export function init(){…}" and no call)
+  const allJS = [...files].filter(([p]) => isJS(p)).map(([, t]) => stripComments(t)).join('\n');
+  const importedNames = new Set(); for(const [p, t] of files) if(isJS(p)) for(const im of jsImports(t)) (im.names || []).forEach(n => importedNames.add(n));
+  const entries = new Set();
+  for(const [p, t] of files) if(isHTML(p)) for(const m of t.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)){ const hit = findFile(files, resolveRef(p, m[1])); if(hit) entries.add(hit); }
+  for(const ep of entries){
+    const src = stripComments(files.get(ep) || ''), fnNames = [...src.matchAll(/^[ \t]*export\s+(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/gm)].map(m => m[1]);
+    const dead = fnNames.filter(n => !importedNames.has(n) && !new RegExp('(^|[^\\w$.])' + n.replace(/\$/g, '\\$') + '\\s*\\(', 'm').test(allJS.replace(new RegExp('function\\s*\\*?\\s*' + n.replace(/\$/g, '\\$') + '\\s*\\(', 'g'), '')) &&
+      !new RegExp('(addEventListener\\([^)]*|=\\s*|\\(\\s*)' + n.replace(/\$/g, '\\$') + '\\b').test(allJS));
+    if(dead.length && dead.length === fnNames.length) add(ep, 'the page loads this script, but it only defines ' + dead.map(n => n + '()').join(', ') + ' and never calls ' + (dead.length > 1 ? 'them' : 'it') +
+      ', so nothing on the page starts (no animations, menu, buttons or forms). Call it when the page is ready, for example at the end of the file: ' + dead[0] + '();');
+  }
+  // buttons nothing listens to: no onclick, and no script refers to their id, classes, data attributes or their section
+  for(const [p, t] of files){ if(!isHTML(p)) continue;
+    const html = t.replace(/<script\b[\s\S]*?<\/script>/gi, m => ' '.repeat(m.length));
+    const inline = [...t.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]).join('\n');
+    const js = allJS + '\n' + stripComments(inline);
+    if(/querySelectorAll\(\s*["'`]button["'`]|getElementsByTagName\(\s*["'`]button/i.test(js)) continue;
+    const dead = [];
+    for(const m of html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/gi)){
+      const attrs = m[1], label = m[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'a button';
+      if(/\bon(click|pointerdown|touchstart)\s*=/i.test(attrs)) continue;
+      if(/\btype=["']submit["']/i.test(attrs) || (!/\btype=/i.test(attrs) && /<form\b(?:(?!<\/form>)[\s\S])*$/i.test(html.slice(0, m.index)))) continue;   // a form's submit button
+      const id = (attrs.match(/\bid=["']([^"']+)["']/i) || [])[1], classes = ((attrs.match(/\bclass=["']([^"']+)["']/i) || [])[1] || '').split(/\s+/).filter(Boolean);
+      const datas = [...attrs.matchAll(/\b(data-[\w-]+)/gi)].map(x => x[1]);
+      const has = w => new RegExp('[#."\'`\\[\\s]' + w.replace(/[-]/g, '\\-') + '\\b').test(js) || js.includes("'" + w + "'") || js.includes('"' + w + '"');
+      if((id && has(id)) || datas.some(d => js.includes(d) || js.includes(d.slice(5).replace(/-(\w)/g, (a, c) => c.toUpperCase()))) ||
+         classes.filter(c => !/^(btn|button|primary|secondary|ghost|large|small|active)$/i.test(c) && !/^btn-/i.test(c)).some(has)) continue;
+      const before = html.slice(Math.max(0, m.index - 2500), m.index), ctr = [...before.matchAll(/<(?:section|div|form|article|nav)\b[^>]*\b(?:id|class)=["']([^"']+)["']/gi)].pop();
+      if(ctr && ctr[1].split(/\s+/).some(w => has(w)) && /button|querySelector/.test(js)) continue;
+      dead.push('"' + label + '"');
+    }
+    if(dead.length) add(p, 'these buttons do nothing because no script listens to them: ' + dead.slice(0, 6).join(', ') + '. Give each one a real working action in the scripts (and an id to find it by).');
+  }
   const list = []; for(const [p, a] of issues) list.push({ path: p, problems: a });
   return { ok: !list.length, issues: list, missing: [...missing].map(([path, names]) => ({ path, names: [...names.keys()], usedBy: [...new Set(names.values())] })) };
 }
@@ -377,7 +411,10 @@ function probeScript(tag, texts, mode, ms){
     'if(window.Audio){var OA=window.Audio;window.Audio=function(u){var a=new OA();if(u!==undefined)a.src=u;return a};window.Audio.prototype=OA.prototype}' +
     'var of=window.fetch;window.fetch=function(u,o){var s=new URL(String(u&&u.url||u),document.baseURI).href;if(s.indexOf(B)===0){var p=decodeURIComponent(s.slice(B.length).split(/[?#]/)[0]);if(typeof F[p]==="string"&&F[p].slice(0,5)==="data:")return of(F[p]);' +
     'return Promise.resolve(p in F?new Response(F[p],{status:200,headers:{"Content-Type":/\\.json$/i.test(p)?"application/json":"text/plain"}}):new Response("not found",{status:404}))}return of.apply(this,arguments)};' +
-    'document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href")||"";if(h.charAt(0)==="#"||/^javascript:/i.test(h))return;e.preventDefault()},true);' +
+    'document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href")||"";if(/^javascript:/i.test(h))return;' +
+    'if(h.charAt(0)==="#"){setTimeout(function(){if(e.defaultPrevented&&e.__ubSeen)return;var id=decodeURIComponent(h.slice(1)),t=id?(document.getElementById(id)||document.getElementsByName(id)[0]):document.body;' +
+    'if(t&&t.scrollIntoView)t.scrollIntoView({behavior:"smooth",block:"start"});var old=location.href;try{history.pushState(null,"","#"+id)}catch(_){}try{window.dispatchEvent(new HashChangeEvent("hashchange",{oldURL:old,newURL:location.href}))}catch(_){}},0);e.preventDefault();return}' +
+    'e.preventDefault()},true);' +
     (mode === 'check-quiet' ? 'setTimeout(function(){parent.postMessage({ub:T,errs:E},"*")},' + Math.max(1200, (ms || 2500) - 500) + ');' : '') +
     (mode === 'check' ?
     'function key(k,c){["keydown","keyup"].forEach(function(t){var ev=new KeyboardEvent(t,{key:k,code:c,bubbles:true});document.dispatchEvent(ev)})}' +

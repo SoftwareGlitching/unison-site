@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1620';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1650';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-1620"></script>
+<script src="buildcheck.js?v=20261211-1650"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -117,6 +117,10 @@ svg.lucide{width:15px;height:15px;flex:none}
 .msg .bubble pre{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:13px 15px;overflow-x:auto;margin:0 0 .9em}
 /* while a reply or project is being written, each code block is a small window that follows its newest line */
 .mc.live pre{max-height:28vh;overflow:auto;-webkit-overflow-scrolling:touch}
+.livefile{margin:8px 0}
+.livefile .lfh{font:11.5px var(--mono);color:#39ffd0;margin-bottom:4px}
+.livefile pre{height:22vh;max-height:22vh;overflow:auto;margin:0}
+.buildtop ul{margin:4px 0 8px 18px}.buildtop li{font:12px var(--mono);color:var(--body)}
 .msg .bubble pre code{background:none;border:none;padding:0;font-size:12.8px;line-height:1.7;color:#c9ffd9;display:block;white-space:pre}
 .msg .bubble h1,.msg .bubble h2,.msg .bubble h3{font-family:var(--disp);margin:.6em 0 .4em;line-height:1.3}
 .msg .bubble h1{font-size:1.3em}.msg .bubble h2{font-size:1.15em}.msg .bubble h3{font-size:1.05em}
@@ -1332,6 +1336,23 @@ async function gatherAssets(pageUrls, request, onNote){
 }
 // The project as it stands at a message: every file the builder wrote or a reply gave, later versions winning.
 const NAME_LINE = /^\s*(?:<!--|\/\/|#|\/\*|--|;|')\s*(?:file(?:name)?\s*:\s*)?([\w.\-\/]+\.[A-Za-z0-9]{1,8})\s*(?:-->|\*\/)?\s*$/;
+// Does this text fit its file name? (A reply that puts game.js into index.html broke "run it" once.)
+function looksRight(path, body){
+  const t = String(body || '').replace(/^\s*(<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)\s*/g, '').trim();
+  if(!t) return false;
+  if(/\.html?$/i.test(path)) return /^<(!doctype|html|head|body|meta|link|title|div|main|canvas|section|header|script|style|!--)/i.test(t) || /<(html|body|head)[\s>]/i.test(t);
+  if(/\.(css|scss)$/i.test(path)) return !/^\s*<(!doctype|html)/i.test(t) && !/\b(function\s*\w*\s*\(|=>|document\.|addEventListener\(|const\s+\w+\s*=)/.test(t);
+  if(/\.(m?js|ts)$/i.test(path)) return !/^<(!doctype|html|head|body)/i.test(t);
+  if(/\.json$/i.test(path)){ try{ JSON.parse(t); return true; }catch(e){ return false; } }
+  return true;
+}
+// finished files as one line each ("✓ js/world.js · 412 lines"), for the short view while a build is running
+function collapseFiles(text){
+  return String(text || '').replace(/```[^\n]*\n([\s\S]*?)(```|$)/g, (all, body)=>{
+    const nm = cleanPath((body.split('\n', 1)[0].match(NAME_LINE) || [])[1] || '') || 'file';
+    return '\n- ✓ `' + nm + '` · ' + body.split('\n').length + ' lines\n';
+  });
+}
 function filesFromText(text){
   const out = new Map(), rx = /```([\w+#.-]*)[^\n]*\n([\s\S]*?)```/g; let m;
   while((m = rx.exec(String(text || '')))){
@@ -1629,7 +1650,7 @@ function buildMsg(m, idx){
       <span class="stats">${m.stats || ''}</span>
     </div>`;
   const mc = d.querySelector('.mc');
-  mc.innerHTML = md(m.content || '');
+  mc.innerHTML = md(m.building ? collapseFiles(m.content || '') : (m.content || ''));
   if(m.role === 'assistant' && !m.err) addFileButtons(mc, idx);
   if(m.role === 'assistant' && (m.projChanges || m.projNote)) addProjBar(d, m);
   if(m.building){ mc.classList.add('live'); mc.querySelectorAll('.zipbar').forEach(z=> z.remove());   // download-all appears when the build is done
@@ -3276,18 +3297,29 @@ async function buildProject(c, request, resumeFrom, editBase){
   let noteBase = 'planning the project…';
   // Update only this bubble (no full redraw, no forced jump): finished files, then the file being written
   // right now, then the progress line at the bottom. Follows along only if you're already at the bottom.
-  const live = new Map(); let liveTimer = 0;   // the file(s) being written right now, streamed live
+  // While building, the bubble stays short and steady: finished files are one line each (full code comes at the
+  // end), and each file being written is a fixed-size window whose text is updated in place (plain text, never
+  // re-read as markdown), so nothing jumps around. The full view with every file replaces it when it's done.
+  const live = new Map(); let liveTimer = 0, lastShape = '';   // path -> raw text of the file being written
   const liveText = ()=> [...live.values()].join('');
   const paintBuild = ()=>{
     liveTimer = 0; if(!msg.building) return;   // finished: the normal view (with the download bar) takes over
     if(currentId !== c.id) return;              // you're in another chat: this one keeps building quietly
     const el = [...document.querySelectorAll('.msg.ai .bubble .mc')].pop(); if(!el) return;
-    el.innerHTML = md((msg.content || '') + liveText()); el.classList.add('live'); liveCode(el);
-    addFileButtons(el); el.querySelectorAll('.zipbar').forEach(z=> z.remove());
-    const n = document.createElement('div'); n.className = 'buildnote'; n.textContent = '⚙ ' + (msg.note || 'working…'); el.appendChild(n);
+    const top = collapseFiles(msg.content || ''), shape = top + '|' + [...live.keys()].join('|');
+    if(shape !== lastShape || !el.querySelector('.buildtop')){
+      lastShape = shape;
+      el.innerHTML = '<div class="buildtop">' + md(top) + '</div>' + [...live.keys()].map(p=> '<div class="livefile" data-p="' + esc(p) + '"><div class="lfh"></div><pre><code></code></pre></div>').join('') + '<div class="buildnote"></div>';
+      el.classList.add('live');
+    }
+    for(const [p, t] of live){ const box = [...el.querySelectorAll('.livefile')].find(b=> b.dataset.p === p); if(!box) continue;
+      box.querySelector('.lfh').textContent = '✎ writing ' + p + ' · ' + (t.match(/\n/g) || []).length + ' lines';
+      const code = box.querySelector('code'), tail = t.length > 8000 ? t.slice(-8000) : t; if(code.textContent !== tail) code.textContent = tail;
+      const pre = box.querySelector('pre'); pre.scrollTop = pre.scrollHeight; }
+    el.querySelector('.buildnote').textContent = '⚙ ' + (msg.note || 'working…');
     scrollBottom();
   };
-  const showBuild = ()=>{ if(!liveTimer) liveTimer = setTimeout(paintBuild, Math.min(350 + ((msg.content || '').length + liveText().length) / 40, 1500)); };   // slower redraws as it grows, so phones don't freeze
+  const showBuild = ()=>{ if(!liveTimer) liveTimer = setTimeout(paintBuild, 220); };
   const note = (t, tick)=>{
     // everyone sees the real step and a seconds counter (it never names the model)
     if(tick === true) t = noteBase + ' · ' + t;
@@ -3298,6 +3330,7 @@ async function buildProject(c, request, resumeFrom, editBase){
   // Two model requests at a time for every stage (writing, adding missing files, repairs, updates) on every cloud
   // model, Nemotron included; one at a time on your own Kaggle GPU, which serves a single request at once.
   const LANES = OWNER && /^kag:/.test(activeModel() || '') ? 1 : 2;
+  const BIG = LANES === 2;   // cloud models read up to 1M tokens: give them whole projects; your own GPU gets less
   const pool = async (items, fn)=>{
     const q = items.slice(); let err = null;
     const lane = async ()=>{ while(q.length && !err && !myBuild.stop){ const it = q.shift(); try{ await fn(it); }catch(e){ err = err || e; } } };
@@ -3311,7 +3344,7 @@ async function buildProject(c, request, resumeFrom, editBase){
   // one file from the model, carrying on by itself when the reply is cut off
   const generate = async (ask, path, label)=>{
     const cmF = commentFor(path), extF = (path.split('.').pop() || '').toLowerCase();
-    const liveOf = (t)=> '\n```' + (LANG[extF] || '') + '\n' + (cmF ? cmF + '\n' : '') + stripFence(t, path) + '\n```\n';
+    const liveOf = (t)=> stripFence(t, path);
     let r = await callModel(ask, maxTok, note, (t)=>{ live.set(path, liveOf(t)); showBuild(); }), text = r.text;
     for(let k = 0; k < 12 && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
       note('continuing ' + (label || path) + '…');
@@ -3321,7 +3354,15 @@ async function buildProject(c, request, resumeFrom, editBase){
       text = text.replace(/\n```\s*$/, '') + r.text.replace(/^```[^\n]*\n/, '');
     }
     live.delete(path);
-    return stripFence(text, path);
+    let out = stripFence(text, path);
+    if(!looksRight(path, out) && !String(label || '').startsWith('again:')){   // wrong kind of file: ask once more
+      note('that was not a proper ' + path + ', asking again…');
+      const again = await generate([...ask, { role:'assistant', content: text.slice(0, 4000) }, { role:'user', content:
+        'That is not the content of ' + path + ' (it looks like a different kind of file). Reply with the COMPLETE ' + path + ' only, in one fenced code block.' }], path, 'again: ' + path);
+      if(looksRight(path, again)) out = again;
+      else out = '';   // still wrong: the caller keeps the current file (or reports it missing)
+    }
+    return out;
   };
   // the real API of files already written ("API cards"): the names, classes and methods other files may use
   const apiCards = (paths, budget)=>{
@@ -3420,7 +3461,7 @@ async function buildProject(c, request, resumeFrom, editBase){
     let why = '';
     const fixPath = p=>{ p = cleanPath(p || ''); if(files.has(p)) return p; const hit = [...files.keys()].filter(q=> q.split('/').pop() === p.split('/').pop()); return hit.length === 1 ? hit[0] : p; };
     const one = async (t, extra)=>{
-      let ctx = '', budget = 90000;
+      let ctx = '', budget = BIG ? 200000 : 50000;
       const rank = p=> (t.what.includes(p.split('/').pop()) ? 0 : /\.html?$/i.test(p) ? 1 : /\.css$/i.test(p) ? 2 : 3);
       for(const p of [...files.keys()].filter(p=> p !== t.path && !/\.md$/i.test(p)).sort((a, b)=> rank(a) - rank(b))){
         const txt = files.get(p), block = '\n--- ' + p + ' ---\n' + txt;
@@ -3446,7 +3487,7 @@ async function buildProject(c, request, resumeFrom, editBase){
       //     missing or never called gets one more targeted round, so "add obstacles" means obstacles you can see.
       for(let rr = 0; rr < 2; rr++){
         note('checking that it does what you asked…');
-        let view = '', vb = 110000;
+        let view = '', vb = BIG ? 300000 : 60000;   // the reviewer sees the whole project (it once judged from the CSS alone)
         for(const [p, t] of [...files].sort((a, b)=> (showOnly ? showOnly.has(b[0]) - showOnly.has(a[0]) : 0))){ if(/\.md$/i.test(p)) continue;
           const block = '\n--- ' + p + ' ---\n' + t; if(block.length <= vb){ view += block; vb -= block.length; } else if(UB) view += '\n--- ' + p + ' (its API) ---\n' + UB.apiSummary(p, t); }
         const rv = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
@@ -3482,8 +3523,8 @@ async function buildProject(c, request, resumeFrom, editBase){
       note('reading your project (' + files.size + ' files)…');
       const all = [...files], total = all.reduce((a, [, t])=> a + t.length, 0);
       let listing = '';
-      if(total <= 90000) listing = all.map(([p, t])=> '\n--- ' + p + ' ---\n' + t).join('');
-      else { let budget = 60000;
+      if(total <= (BIG ? 250000 : 60000)) listing = all.map(([p, t])=> '\n--- ' + p + ' ---\n' + t).join('');
+      else { let budget = BIG ? 150000 : 40000;
         for(const [p, t] of all){ const full = '\n--- ' + p + ' ---\n' + t;
           if(full.length <= budget && t.length <= 15000){ listing += full; budget -= full.length; }
           else listing += '\n--- ' + p + ' (' + t.split('\n').length + ' lines, its API only) ---\n' + (UB ? UB.apiSummary(p, t) : t.slice(0, 1500)); } }

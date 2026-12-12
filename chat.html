@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-0600';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-0700';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -3452,9 +3452,9 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
     if(r.status === 202){ const j = await r.json().catch(()=> ({})); if(wait > 220) throw new Error('your GPU took too long to wake'); onTick && onTick('waking up your GPU…'); await new Promise(res=> setTimeout(res, Math.min(Math.max(Number(j.retry) || 15, 5), 30) * 1000)); continue; }
     if(r.status === 429 || (!OWNER && [408, 500, 502, 503, 504].includes(r.status))){ if(wait > 20) throw new Error('UNISON is busy right now: try again in a few minutes'); onTick && onTick(OWNER ? 'slowing down for the rate limit…' : 'UNISON is thinking…'); await new Promise(res=> setTimeout(res, OWNER ? 12000 : 6000)); continue; }
     if(!r.ok){ const j = await r.json().catch(()=> ({})); throw new Error(j.error || ('HTTP ' + r.status)); }
-    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', think = '', finish = '';
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', think = '', finish = '', cut = false;
     try{
-    for(;;){
+    for(;!cut;){
       const { value, done } = await rd.read(); if(done) break; lastByte = Date.now();
       buf += dec.decode(value, { stream:true }); const lines = buf.split('\n'); buf = lines.pop();
       for(const ln of lines){
@@ -3462,7 +3462,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
         try{ const j = JSON.parse(d); const ch = j.choices && j.choices[0]; if(!ch) continue;
           if(ch.delta){ text += ch.delta.content || ''; think += ch.delta.reasoning_content || ch.delta.reasoning || '';
             if(ch.delta.thinking || ch.delta.reasoning || ch.delta.reasoning_content) thinkN++; if(ch.delta.content) gotText = true;
-            if(onText && ch.delta.content) onText(text); }
+            if(onText && ch.delta.content && onText(text) === 'abort') cut = true; }
           if(ch.finish_reason) finish = ch.finish_reason;
           if(j.error) throw new Error(j.error.message || 'model error'); }catch(e){ if(/model error|error/i.test(e.message) && !/JSON/.test(e.message)) throw e; }
       }
@@ -3475,6 +3475,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
       throw stalled ? new Error('UNISON stopped responding: try again in a minute') : e;
     }
     clearInterval(dog);
+    if(cut){ try{ rd.cancel(); }catch(e){} return { text, finish: 'aborted' }; }   // the caller saw it going wrong: stop early
     if(!text.trim() && think.trim()) text = think;     // some reasoning models put everything in their thoughts
     return { text, finish };
   }
@@ -3593,7 +3594,15 @@ async function buildProject(c, request, resumeFrom, editBase){
   const generate = async (ask, path, label)=>{
     const cmF = commentFor(path), extF = (path.split('.').pop() || '').toLowerCase();
     const liveOf = (t)=> stripFence(t, path);
-    let r = await callModel(ask, maxTok, note, (t)=>{ live.set(path, liveOf(t)); showBuild(); }), text = r.text;
+    const allP0 = [...new Set([...files.keys(), ...order])];
+    // say which file, last thing in the request (models mix files up when they've just read the whole project)
+    if(!String(label || '').startsWith('again:') && ask.length && ask[ask.length - 1].role === 'user' && typeof ask[ask.length - 1].content === 'string')
+      ask = [...ask.slice(0, -1), { role:'user', content: ask[ask.length - 1].content + '\n\nWrite ' + path + ' and nothing else (not any other file of the project).' + (/\.md$/i.test(path) ? '' : ' Its first line must be the comment ' + (commentFor(path) || path) + '.') }];
+    // watch it as it streams: if it's plainly the wrong file or the wrong kind (JS going into style.css), stop now
+    // and ask again, instead of waiting for hundreds of wrong lines to finish
+    const early = (t)=>{ const b = stripFence(t, path); if(b.length < 700) return false; return !!wrongFile(path, b, allP0) || !looksRight(path, b); };
+    let checked = false;
+    let r = await callModel(ask, maxTok, note, (t)=>{ live.set(path, liveOf(t)); showBuild(); if(!checked && t.length > 900){ checked = true; if(early(t)) return 'abort'; } }), text = r.text;
     for(let k = 0; k < 12 && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
       note('continuing ' + (label || path) + '…');
       const before = text.replace(/\n```\s*$/, '');

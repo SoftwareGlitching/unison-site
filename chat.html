@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-1200';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-1300';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -3450,6 +3450,8 @@ function quickAsk(u){
   const t = u.content.trim();
   return t.length > 0 && t.length <= 220 && !HARD_ASK.test(t);
 }
+// "All files in one reply" mode: off (the owner prefers watching each file being written in its own window).
+const ONE_GO = false;
 async function callModel(messages, maxTokens, onTick, onText, effort){
   const kagId = OWNER && /^kag:/.test(activeModel() || '') ? activeModel().slice(4) : '';
   const kag = kagId ? selfHosts()[kagId] : null;
@@ -3911,7 +3913,7 @@ async function buildProject(c, request, resumeFrom, editBase){
       // all the files to change in one streamed reply first (the model sees the whole project once and writes each
       // changed file after the ones before it); a file it misses or shortens is redone on its own below
       let tq = targets.slice();
-      if(LANES === 2 && targets.length){
+      if(ONE_GO && LANES === 2 && targets.length){
         note('updating ' + targets.length + ' file' + (targets.length === 1 ? '' : 's') + ' in one go…');
         const ask = [{ role:'system', content: BUILD_SYS }, { role:'user', content:
           'This is the user\'s project "' + name + '" as it is now:' + listing + '\n\nThe user asked: "' + request + '"' + (webCtx ? webCtx.slice(0, 7000) : '') + (why ? '\nThe cause and the fix: ' + why : '') +
@@ -3945,7 +3947,7 @@ async function buildProject(c, request, resumeFrom, editBase){
     //     so each file sees the real code of every file before it (no guessing between files, no idle lanes, no
     //     re-sending the whole contract per file), carrying on by itself through cut-offs. It is also the fastest.
     //     Any file it misses, or gets wrong, is written on its own below.
-    if(!editBase && LANES === 2 && writeList.some(f=> !(files.has(f.path) && String(files.get(f.path)).trim()))){
+    if(ONE_GO && !editBase && LANES === 2 && writeList.some(f=> !(files.has(f.path) && String(files.get(f.path)).trim()))){
       const todo = writeList.filter(f=> !(files.has(f.path) && String(files.get(f.path)).trim()) && !removed.includes(f.path));
       const want = p=> todo.find(f=> f.path === p || f.path.endsWith('/' + p) || p.endsWith('/' + f.path));
       note('writing all ' + todo.length + ' files in one go…');

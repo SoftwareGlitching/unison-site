@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-1100';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-1200';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -3479,7 +3479,9 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
     if(r.status === 202){ const j = await r.json().catch(()=> ({})); if(wait > 220) throw new Error('your GPU took too long to wake'); onTick && onTick('waking up your GPU…'); await new Promise(res=> setTimeout(res, Math.min(Math.max(Number(j.retry) || 15, 5), 30) * 1000)); continue; }
     if(r.status === 429 || (!OWNER && [408, 500, 502, 503, 504].includes(r.status))){ if(wait > 20) throw new Error('UNISON is busy right now: try again in a few minutes'); onTick && onTick(OWNER ? 'slowing down for the rate limit…' : 'UNISON is thinking…'); await new Promise(res=> setTimeout(res, OWNER ? 12000 : 6000)); continue; }
     if(!r.ok){ const j = await r.json().catch(()=> ({})); throw new Error(j.error || ('HTTP ' + r.status)); }
-    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', think = '', finish = '', cut = false;
+    // The reading loop does as little as possible (append the words, parse the line) so the stream is never held up;
+    // the screen gets the text on its own schedule, at most every 100 ms, and does all its work there.
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', think = '', finish = '', cut = false, lastUi = 0;
     try{
     for(;!cut;){
       const { value, done } = await rd.read(); if(done) break; lastByte = Date.now();
@@ -3489,7 +3491,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
         try{ const j = JSON.parse(d); const ch = j.choices && j.choices[0]; if(!ch) continue;
           if(ch.delta){ text += ch.delta.content || ''; think += ch.delta.reasoning_content || ch.delta.reasoning || '';
             if(ch.delta.thinking || ch.delta.reasoning || ch.delta.reasoning_content) thinkN++; if(ch.delta.content) gotText = true;
-            if(onText && ch.delta.content && onText(text) === 'abort') cut = true; }
+            if(onText && ch.delta.content){ const now = performance.now(); if(now - lastUi > 100){ lastUi = now; if(onText(text) === 'abort') cut = true; } } }
           if(ch.finish_reason) finish = ch.finish_reason;
           if(j.error) throw new Error(j.error.message || 'model error'); }catch(e){ if(/model error|error/i.test(e.message) && !/JSON/.test(e.message)) throw e; }
       }
@@ -3576,8 +3578,10 @@ async function buildProject(c, request, resumeFrom, editBase){
   // re-read as markdown), so nothing jumps around. The full view with every file replaces it when it's done.
   const live = new Map(); let liveTimer = 0, lastShape = '';   // path -> raw text of the file being written
   const liveText = ()=> [...live.values()].join('');
+  let liveHook = null;   // works out what the live windows show, only when the screen paints (never per word)
   const paintBuild = ()=>{
-    liveTimer = 0; if(!msg.building) return;   // finished: the normal view (with the download bar) takes over
+    liveTimer = 0; if(!msg.building) return;
+    if(liveHook) try{ liveHook(); }catch(e){}   // finished: the normal view (with the download bar) takes over
     if(currentId !== c.id) return;              // you're in another chat: this one keeps building quietly
     const el = [...document.querySelectorAll('.msg.ai .bubble .mc')].pop(); if(!el) return;
     const top = collapseFiles(msg.content || ''), shape = top + '|' + [...live.keys()].join('|');
@@ -3586,7 +3590,8 @@ async function buildProject(c, request, resumeFrom, editBase){
       el.innerHTML = '<div class="buildtop">' + md(top) + '</div>' + [...live.keys()].map(p=> '<div class="livefile" data-p="' + esc(p) + '"><div class="lfh"></div><pre><code></code></pre></div>').join('') + '<div class="buildnote"></div>';
       el.classList.add('live');
     }
-    for(const [p, t] of live){ const box = [...el.querySelectorAll('.livefile')].find(b=> b.dataset.p === p); if(!box) continue;
+    for(const [p, v] of live){ const box = [...el.querySelectorAll('.livefile')].find(b=> b.dataset.p === p); if(!box) continue;
+      const t = typeof v === 'function' ? v() : String(v || '');
       box.querySelector('.lfh').textContent = '✎ writing ' + p + ' · ' + (t.match(/\n/g) || []).length + ' lines';
       const code = box.querySelector('code'), tail = t.length > 8000 ? t.slice(-8000) : t;
       if(code.dataset.len !== String(tail.length)){ code.dataset.len = String(tail.length);
@@ -3629,12 +3634,14 @@ async function buildProject(c, request, resumeFrom, editBase){
     // and ask again, instead of waiting for hundreds of wrong lines to finish
     const early = (t)=>{ const b = stripFence(t, path); if(b.length < 700) return false; return !!wrongFile(path, b, allP0) || !looksRight(path, b); };
     let checked = false;
-    let r = await callModel(ask, maxTok, note, (t)=>{ live.set(path, liveOf(t)); showBuild(); if(!checked && t.length > 900){ checked = true; if(early(t)) return 'abort'; } }), text = r.text;
+    let lastT = '';
+    live.set(path, ()=> liveOf(lastT));
+    let r = await callModel(ask, maxTok, note, (t)=>{ lastT = t; showBuild(); if(!checked && t.length > 900){ checked = true; if(early(t)) return 'abort'; } }), text = r.text;
     for(let k = 0; k < 12 && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
       note('continuing ' + (label || path) + '…');
       const before = text.replace(/\n```\s*$/, '');
       r = await callModel([...ask, { role:'assistant', content: text }, { role:'user', content:'You were cut off. Continue exactly where you stopped, with no repetition and no fence or commentary: just the rest of the file.' }], maxTok, note,
-        (t)=>{ live.set(path, liveOf(before + t.replace(/^```[^\n]*\n/, ''))); showBuild(); });
+        (t)=>{ lastT = before + t.replace(/^```[^\n]*\n/, ''); showBuild(); });
       text = text.replace(/\n```\s*$/, '') + r.text.replace(/^```[^\n]*\n/, '');
     }
     live.delete(path);
@@ -3657,9 +3664,17 @@ async function buildProject(c, request, resumeFrom, editBase){
   // Returns path -> file text for every block it could match to one of the paths asked for.
   const streamFiles = async (ask, paths, what)=>{
     const want = p=> paths.find(q=> q === p || q.endsWith('/' + p) || p.endsWith('/' + q));
-    const liveAll = (t)=>{ const bl = [...t.matchAll(/```[^\n]*\n([\s\S]*?)(?:\n```|$)/g)]; const last = bl.length ? bl[bl.length - 1][1] : '';
-      const f = want(claimedPath(last)) || paths[Math.min(Math.max(bl.length - 1, 0), paths.length - 1)];
-      live.clear(); if(f) live.set(f, last); showBuild(); };
+    // the words go into latest; the screen works out the current file from it when it paints (cheap, ~7 times a second)
+    let latest = '';
+    const liveAll = (t)=>{ latest = t; showBuild(); };
+    liveHook = ()=>{
+      const re = /(^|\n)[ \t]*```[^\n]*\n?/g; let m, n = 0, start = -1;
+      while((m = re.exec(latest))){ n++; if(n % 2 === 1) start = m.index + m[0].length; }
+      if(start < 0 || n % 2 === 0) return;   // between two files: keep showing the last one
+      const body = latest.slice(start), f = want(claimedPath(body.slice(0, 400))) || paths[Math.min(Math.floor((n - 1) / 2), paths.length - 1)];
+      if(!f) return; if(!live.has(f) || live.size !== 1){ live.clear(); live.set(f, ''); }
+      live.set(f, body.length > 9000 ? body.slice(-9000) : body);
+    };
     let r = await callModel(ask, maxTok, note, liveAll, 'default'), text = r.text;
     for(let k = 0; k < 14 && r.finish === 'length' && !myBuild.stop; k++){
       note(what + ': part ' + (k + 2) + '…');
@@ -3668,7 +3683,7 @@ async function buildProject(c, request, resumeFrom, editBase){
       let more = r.text; if(open) more = more.replace(/^\s*```[\w+#.-]*[ \t]*\n/, '');
       text = before + more;
     }
-    live.clear();
+    liveHook = null; live.clear();
     const out = new Map(), loose = [];
     const blocks = [...text.matchAll(/```[^\n]*\n([\s\S]*?)(\n```|$)/g)].filter(m=> m[2] || r.finish !== 'length').map(m=> m[1]);
     for(const b of blocks){ const f = want(claimedPath(b)); if(f && !out.has(f)) out.set(f, stripFence('```\n' + b + '\n```', f)); else if(!f) loose.push(b); }
@@ -3903,7 +3918,7 @@ async function buildProject(c, request, resumeFrom, editBase){
           '\n\nChange these files, and only these:\n' + targets.map(t=> '- ' + t.path + (t.isNew ? ' (NEW FILE)' : '') + ': ' + t.what).join('\n') + '\n\n' + jsRule +
           '\n\nWrite out each of these files COMPLETE with its change made, in the order listed, each in its own fenced code block whose FIRST line is a comment with its path (// js/main.js, /* style.css */, <!-- index.html -->). ' +
           'Keep everything else in each file working exactly as it does now. Write every line: never "...", "rest unchanged" or other placeholders, because each block replaces its file exactly as written. Use the real names, ids, classes and paths from the other files. No commentary between the files.' }];
-        let got = new Map(); try{ got = await streamFiles(ask, targets.map(t=> t.path), 'updating files'); }catch(e){ if(/stopped/.test(e.message)) throw e; }
+        let got = new Map(); try{ got = await streamFiles(ask, targets.map(t=> t.path), 'updating files'); }catch(e){ liveHook = null; live.clear(); if(/stopped/.test(e.message)) throw e; }
         for(const t of targets){ const body = got.get(t.path); if(!body) continue; const curT = files.get(t.path) || '';
           const cut = !t.isNew && curT.length > 400 && (body.length < curT.length * 0.6 ||
             /(\.\.\.|…)\s*(rest|remaining|existing|other|previous|same|unchanged|keep)|(rest|remainder) of (the )?(code|file|functions?)|(existing|previous|original|other) (code|functions?|methods?) (here|unchanged|stays?|remains?)|\(unchanged\)|unchanged from before/i.test(body));
@@ -3934,28 +3949,13 @@ async function buildProject(c, request, resumeFrom, editBase){
       const todo = writeList.filter(f=> !(files.has(f.path) && String(files.get(f.path)).trim()) && !removed.includes(f.path));
       const want = p=> todo.find(f=> f.path === p || f.path.endsWith('/' + p) || p.endsWith('/' + f.path));
       note('writing all ' + todo.length + ' files in one go…');
-      const liveAll = (t)=>{ const blocks = [...t.matchAll(/```[^\n]*\n([\s\S]*?)(?:\n```|$)/g)]; const last = blocks.length ? blocks[blocks.length - 1][1] : '';
-        const f = want(claimedPath(last)) || todo[Math.min(blocks.length - 1, todo.length - 1)] || todo[0];
-        live.clear(); if(f) live.set(f.path, last); showBuild(); };
       const ask = [{ role:'system', content: BUILD_SYS }, { role:'user', content:
         'Project: ' + name + ' (' + (plan.stack || '') + ')\nRequest: ' + request + (webCtx ? webCtx.slice(0, 7000) : '') + '\n\nThe contract (all files, what each exports and uses):\n' + contract + '\n\n' + jsRule +
         '\n\nNow write EVERY file of the project, complete, in this order: ' + todo.map(f=> f.path).join(', ') + '.\n' +
         'Each file in its own fenced code block whose FIRST line is a comment with its path (// js/main.js, /* style.css */, <!-- index.html -->, <!-- README.md -->). ' +
         'Later files must use the exact names the earlier files really define. No placeholders, no commentary between the files, nothing left out.' }];
-      let r = await callModel(ask, maxTok, note, liveAll, 'default'), text = r.text;   // the model's own thinking level, like a chat reply
-      for(let k = 0; k < 14 && r.finish === 'length' && !myBuild.stop; k++){
-        note('writing all files: part ' + (k + 2) + '…');
-        const before = text, open = (before.match(/(^|\n)[ \t]*```/g) || []).length % 2 === 1;
-        r = await callModel([...ask, { role:'assistant', content: before }, { role:'user', content:'You were cut off. Continue exactly where you stopped (mid-file if needed), with no repetition and no commentary.' }], maxTok, note, t=> liveAll(before + t), 'default');
-        let more = r.text; if(open) more = more.replace(/^\s*```[\w+#.-]*[ \t]*\n/, '');   // it reopened the block it was in
-        text = before + more;
-      }
-      live.clear();
-      const blocks = [...text.matchAll(/```[^\n]*\n([\s\S]*?)(\n```|$)/g)].filter(m=> m[2] || r.finish !== 'length').map(m=> m[1]);   // a last file still cut off is left for below
-      const loose = [];
-      for(const b of blocks){ const f = want(claimedPath(b)); if(f && !files.has(f.path)) files.set(f.path, stripFence('```\n' + b + '\n```', f.path)); else if(!f) loose.push(b); }
-      for(const b of loose){ const f = todo.find(x=> !files.has(x.path) && looksRight(x.path, b) && !wrongFile(x.path, b, todo.map(y=> y.path))); if(f) files.set(f.path, stripFence('```\n' + b + '\n```', f.path)); }
-      for(const f of todo) if(files.has(f.path) && (!looksRight(f.path, files.get(f.path)) || !String(files.get(f.path)).trim())) files.delete(f.path);
+      let got1 = new Map(); try{ got1 = await streamFiles(ask, todo.map(f=> f.path), 'writing all files'); }catch(e){ liveHook = null; live.clear(); if(/stopped/.test(e.message)) throw e; }
+      for(const [p, b] of got1) if(!files.has(p)) files.set(p, b);
       const got = todo.filter(f=> files.has(f.path)).length;
       renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
       note('wrote ' + got + ' of ' + todo.length + ' files in one go' + (got < todo.length ? ', writing the rest one by one…' : ''));

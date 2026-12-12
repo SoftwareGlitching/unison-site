@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-0500';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-0600';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js?v=20261212-0000"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261212-0000"></script>
+<script src="buildcheck.js?v=20261212-0600"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -1464,6 +1464,7 @@ async function gatherAssets(pageUrls, request, onNote){
       const add = async (name, bytes)=>{
         if(bytes.length > 400000 || bytes.length * 1.37 > budget || budgetStart - budget + bytes.length * 1.37 > pageCap) return;
         const ext = (name.split('.').pop() || '').toLowerCase(); if(!/^(png|gif|jpe?g|webp)$/.test(ext)) return;
+        if(/(^|\/)(preview|sample|thumb(nail)?|cover|screenshot|banner|promo|license)[\w-]*\.\w+$/i.test(name)) return;   // the pack's advert, not a sprite
         const base = name.split('/').pop().replace(/[^\w.-]/g, '_'), path = 'assets/' + pack + '/' + base;
         if(assets.has(path)) return;
         let w = 0, h = 0; try{ const bm = await createImageBitmap(new Blob([bytes], { type: MIME_OF[ext] })); w = bm.width; h = bm.height; bm.close && bm.close(); }catch(e){ return; }
@@ -1477,7 +1478,9 @@ async function gatherAssets(pageUrls, request, onNote){
         for(const f of got) await add(f.name, f.data);
       }
       for(const f of pics.slice(0, zip ? 0 : 10)){ if(score(f.url) < -2) continue; await add(f.name, new Uint8Array(await freeAsset(f.url, 'file'))); }
-    }catch(e){ /* that page didn't work out: the game draws its own art instead */ }
+      const got = info.filter(a=> a.source === pg.url).length;
+      onNote(got ? pack + ': ' + got + ' sprites' : pack + ': no usable sprites (' + (zip ? 'the download had none that fit' : 'no download on the page') + ')');
+    }catch(e){ onNote('free assets: ' + page.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40) + ' failed (' + String(e.message || e).slice(0, 60) + ')'); }
   }
   return { assets, info };
 }
@@ -1678,12 +1681,31 @@ function newConv(silent){
   if(!silent) $('#prompt').focus();
   return c;
 }
-function persist(){
+// Saving: chats live in IndexedDB (room for big projects; browser storage is capped near 5 MB and silently stopped
+// saving once projects grew), and saves are bundled: many changes in a second become one write, so long builds and
+// streaming replies don't re-save every chat over and over (that made the home-screen app slow).
+const cdb = new Promise((res)=>{ try{ const r = indexedDB.open('unison_chats', 1);
+  r.onupgradeneeded = ()=> r.result.createObjectStore('c');
+  r.onsuccess = ()=> res(r.result); r.onerror = ()=> res(null); }catch(e){ res(null); } });
+async function chatsGet(){ const d = await cdb; if(!d) return null;
+  return new Promise(res=>{ try{ const r = d.transaction('c').objectStore('c').get('convs'); r.onsuccess = ()=> res(r.result || null); r.onerror = ()=> res(null); }catch(e){ res(null); } }); }
+async function chatsPut(v){ const d = await cdb; if(!d) return false;
+  return new Promise(res=>{ try{ const t = d.transaction('c', 'readwrite'); t.objectStore('c').put(v, 'convs'); t.oncomplete = ()=> res(true); t.onerror = t.onabort = ()=> res(false); }catch(e){ res(false); } }); }
+let persistT = 0;
+function persist(){ if(!persistT) persistT = setTimeout(persistNow, 900); }
+addEventListener('pagehide', ()=>{ if(persistT) persistNow(); });
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden && persistT) persistNow(); });
+function persistNow(){
+  clearTimeout(persistT); persistT = 0;
   const imgs = [];   // pictures from your GPU are big: browser storage keeps the newest 6
   convs.forEach(c=> (c.messages || []).forEach(m=>{ if(m.kind === 'image' && typeof m.url === 'string' && m.url.startsWith('data:')) imgs.push(m); }));
   imgs.sort((a,b)=> (b.t || 0) - (a.t || 0)).slice(6).forEach(m=>{ m.url = ''; });
-  store.set('convs', convs.map(c=> ({ ...c, messages: (c.messages || []).filter(m=> !m.pending) })));
+  const data = convs.map(c=> ({ ...c, messages: (c.messages || []).filter(m=> !m.pending) })), t = Date.now();
   store.set('current', currentId);
+  // browser storage too while it fits (it saves instantly, even if the app is closed this second); IndexedDB always
+  let small = false; try{ const js = JSON.stringify(data); if(js.length < 3.5e6){ localStorage.setItem('dt_convs', js); small = true; } }catch(e){}
+  if(small) store.set('convs_t', t); else { store.del('convs'); store.set('convs_t', 0); }
+  chatsPut({ t, convs: data });
 }
 
 function delConv(id){
@@ -4063,6 +4085,8 @@ window.unisonBoot = async (acc)=>{
   if(!OWNER) settings.sys = DEFAULT_SYS;
   if(OWNER && SITE_CFG.cloud) settings.orModel = 'base';   // the owner always opens on UNISON base; pick another model per session
   store.set('settings', settings);
+  try{ const saved = await chatsGet();   // the newer of the two saves wins
+    if(saved && Array.isArray(saved.convs) && (saved.t || 0) >= store.get('convs_t', 0)){ convs = saved.convs; if(currentId && !convs.some(c=> c.id === currentId)) currentId = convs[0] ? convs[0].id : null; } }catch(e){}
   renderConvs(); renderChat(); syncSetFields();
   showMenu();
   await connect(false);
@@ -4124,6 +4148,6 @@ function tryRebuildHandoff(){
   buildProject(c, req);
 }
 </script>
-<script src="rain.js?v=20261212-0000"></script>
+<script src="rain.js?v=20261212-0600"></script>
 </body>
 </html>

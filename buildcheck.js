@@ -192,6 +192,31 @@ function checkProject(filesIn){
         ', but no CSS rule styles ' + (unstyled.length > 1 ? 'them' : 'it') + ', so nothing changes on screen (a menu that never opens, a panel that never shows). Use the class names the CSS really styles, or add the CSS rules for these.');
     }
   }
+  // an element that starts with a class whose CSS is display:none, shown by the scripts only with style.display:
+  // style.display can't beat a display:none class (above all one with !important), so that screen never appears
+  if(cssText.trim()){
+    const noneCls = new Set([...cssText.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|[}\s,])\.([A-Za-z_][\w-]*)\s*\{[^}]*display\s*:\s*none/g)].map(m => m[1]));
+    const jsAll = [...files].filter(([p]) => isJS(p)).map(([, t]) => stripComments(t)).join('\n') +
+      [...files].filter(([p]) => isHTML(p)).map(([, t]) => (t.match(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/gi) || []).join('\n')).join('\n');
+    if(noneCls.size && /\.style\.display\s*=/.test(jsAll)){
+      const stuck = [];
+      for(const [p, t] of files){ if(!isHTML(p)) continue;
+        for(const m of t.matchAll(/<(\w+)\b[^>]*\bid=["']([\w-]+)["'][^>]*>/g)){
+          const cls = (m[0].match(/\bclass=["']([^"']*)["']/) || [, ''])[1].split(/\s+/).filter(c => noneCls.has(c));
+          const id = m[2];
+          for(const c of cls){
+            const removed = new RegExp('classList\\.(remove|toggle|replace)\\([^)]*["\'`]' + c + '["\'`]|className\\.replace\\([^)]*' + c + '|' + id + '[^;\\n]{0,80}(className\\s*=|setAttribute\\(\\s*["\']class)').test(jsAll);
+            if(!removed && new RegExp('["\'`#]' + id + '["\'`]').test(jsAll)) stuck.push({ id, c });
+          } } }
+      if(stuck.length){
+        const hits = ([p, t]) => isJS(p) ? (t.match(/\.style\.display\s*=/g) || []).length + stuck.filter(x => t.includes(x.id)).length * 2 : -1;
+        const jsFile = ([...files].sort((a, b) => hits(b) - hits(a))[0] || [])[0];
+        if(jsFile) add(jsFile, 'shows and hides screens with style.display, but ' + stuck.slice(0, 8).map(x => '#' + x.id + ' starts with class "' + x.c + '"').join(', ') +
+          ', and the CSS makes that class display:none, which style.display cannot override. Those screens never appear (for example a title screen that never shows, leaving a blank page). ' +
+          'Show and hide them with classList.remove("' + stuck[0].c + '") / classList.add("' + stuck[0].c + '") everywhere instead of style.display (or take the class off in the HTML), and use one method consistently.');
+      }
+    }
+  }
   // scripts the page loads that only export functions and never run them ("export function init(){…}" and no call)
   const allJS = [...files].filter(([p]) => isJS(p)).map(([, t]) => stripComments(t)).join('\n');
   const importedNames = new Set(); for(const [p, t] of files) if(isJS(p)) for(const im of jsImports(t)) (im.names || []).forEach(n => importedNames.add(n));
@@ -423,6 +448,13 @@ function probeScript(tag, texts, mode, ms){
     'e.preventDefault()},true);' +
     (mode === 'check-quiet' ? 'setTimeout(function(){parent.postMessage({ub:T,errs:E},"*")},' + Math.max(1200, (ms || 2500) - 500) + ');' : '') +
     (mode === 'check' ?
+    // a page that shows NOTHING after loading (no visible text or buttons, the canvas one flat colour) is broken even
+    // with no errors: usually a screen shown with style.display while a CSS class still keeps it display:none
+    'setTimeout(function(){try{var vis=function(e){var r=e.getBoundingClientRect();if(r.width<2||r.height<2)return false;var s=getComputedStyle(e);return s.visibility!=="hidden"&&+s.opacity>0.05};' +
+    'var txt=[].slice.call(document.querySelectorAll("button,a,h1,h2,h3,p,label,input,select,span,li,[role=button]")).filter(function(e){return vis(e)&&(e.tagName==="INPUT"||e.tagName==="SELECT"||(e.textContent||"").trim().length>0)}).length;' +
+    'var flat=true,cvs=[].slice.call(document.querySelectorAll("canvas")).filter(vis);if(!cvs.length)flat=true;cvs.forEach(function(cv){try{if(!cv.width||!cv.height){return}var o=document.createElement("canvas");o.width=96;o.height=54;var oc=o.getContext("2d");oc.drawImage(cv,0,0,96,54);var d=oc.getImageData(0,0,96,54).data,seen={},n=0;for(var i=0;i<d.length;i+=4){var k=(d[i]>>4)+","+(d[i+1]>>4)+","+(d[i+2]>>4);if(!seen[k]){seen[k]=1;if(++n>3){flat=false;return}}}}catch(_){flat=false}});' +
+    'if(!txt&&flat){var hid=[].slice.call(document.querySelectorAll("body [id]")).filter(function(e){return/^(SECTION|DIV|MAIN|HEADER|NAV|ASIDE|DIALOG)$/.test(e.tagName)&&getComputedStyle(e).display==="none"&&e.children.length}).slice(0,8).map(function(e){return"#"+e.id+(e.className?" (class: "+String(e.className).slice(0,40)+", inline display: "+(e.style.display||"not set")+")":"")});' +
+    'add({msg:"BLANK SCREEN: one second after loading the page shows nothing a player can see or tap (no visible text or buttons"+(cvs.length?", and the canvas is one flat colour":"")+"). Hidden screens: "+(hid.join(", ")||"none found")+". Make sure the first screen (title / menu / start) really becomes visible: if it has a class such as hidden whose CSS is display:none (often !important), setting style.display cannot show it; remove the class with classList.remove instead, and use the same method everywhere screens are shown and hidden",blank:true})}}catch(x){}},1000);' +
     'function key(k,c){["keydown","keyup"].forEach(function(t){var ev=new KeyboardEvent(t,{key:k,code:c,bubbles:true});document.dispatchEvent(ev)})}' +
     'setTimeout(function(){try{var bs=[].slice.call(document.querySelectorAll("button,[role=button]"));var pick=bs.filter(function(b){return/start|play|begin|new game|go\\b/i.test(b.textContent)});(pick.length?pick:bs.slice(0,1)).slice(0,2).forEach(function(b){b.click()});' +
     'var cv=document.querySelector("canvas");if(cv){var r=cv.getBoundingClientRect();["pointerdown","mousedown","pointerup","mouseup","click"].forEach(function(t){cv.dispatchEvent(new MouseEvent(t,{bubbles:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}))})}' +
@@ -460,13 +492,14 @@ function previewPage(filesIn, tag, lite){ // eslint-disable-line
 // "cannot read properties of null": this does, and the builder sends each one back to be fixed.
 // Resolves to { ran:false } when there's no page to open (a server, Python, a bundler project).
 function runOnce(b, mode, ms){
+  const wide = /landscape|rotate (your|the) (phone|device)|turn your phone/i.test(b.html + ' ' + Object.values(b.texts || {}).join(' ').slice(0, 400000));
   return new Promise(resolve => {
     const tag = 'ub' + Math.random().toString(36).slice(2);
     const html = inject(b.html, probeScript(tag, b.texts, mode === 'diag' ? 'check-quiet' : 'check', ms) + b.head + LITE_CSS);
     const fr = document.createElement('iframe');
     fr.setAttribute('sandbox', 'allow-scripts');
     fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1;
-    fr.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:700px;opacity:0;pointer-events:none;z-index:-1;border:0';
+    fr.style.cssText = 'position:fixed;left:0;top:0;width:' + (wide ? '760px;height:360px' : '400px;height:700px') + ';opacity:0;pointer-events:none;z-index:-1;border:0';
     let done = false;
     const finish = (errs, timedOut) => { if(done) return; done = true; removeEventListener('message', onMsg); clearTimeout(timer); fr.remove(); resolve({ errs: errs || [], timedOut }); };
     const onMsg = ev => { if(ev.source === fr.contentWindow && ev.data && ev.data.ub === tag && ev.data.errs) finish(ev.data.errs, false); };
@@ -498,7 +531,7 @@ function runCheck(filesIn, ms){
     const byFile = new Map();
     for(const e of errs){
       const { file, line } = errorSpot(b, e);
-      const txt = 'throws when the page runs: ' + String(e.msg).slice(0, e.generic ? 900 : 400) + (e.where && /inline/.test(e.where) ? ' (' + e.where + (line ? ', line ' + line : '') + ')' : line ? ' (line ' + line + ')' : '');
+      const txt = (e.blank ? '' : 'throws when the page runs: ') + String(e.msg).slice(0, e.generic || e.blank ? 900 : 400) + (e.where && /inline/.test(e.where) ? ' (' + e.where + (line ? ', line ' + line : '') + ')' : line ? ' (line ' + line + ')' : '');
       if(!byFile.has(file)) byFile.set(file, []); const a = byFile.get(file); if(!a.includes(txt) && a.length < 8) a.push(txt);
     }
     if(r.timedOut){ if(!byFile.has(b.entry)) byFile.set(b.entry, []); byFile.get(b.entry).push('the page never finished starting: it froze or got stuck in a loop while loading'); }

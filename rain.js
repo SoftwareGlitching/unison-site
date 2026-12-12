@@ -8,11 +8,12 @@
   var x = c.getContext('2d'); if(!x) return;
   var G = 'アィウェオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン' +
           'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ' + '0123456789<>/\\|{}[]#$%&*+=;:';
-  var FS = 16, SPEED = 42, DENSITY = 0.9, FADE = 0.08, COLOR = '#00ff41', HEAD = '#d6ffe0';
+  var PHONE = window.matchMedia && matchMedia('(hover:none),(pointer:coarse)').matches;
+  var FS = 16, SPEED = PHONE ? 66 : 42, DENSITY = 0.9, FADE = 0.08, COLOR = '#00ff41', HEAD = '#d6ffe0';
   var w = 0, h = 0, drops = [], last = 0;
   var glyph = function(){ return G.charAt((Math.random() * G.length) | 0); };
   function size(){
-    var d = Math.min(window.devicePixelRatio || 1, 2);
+    var d = PHONE ? 1 : Math.min(window.devicePixelRatio || 1, 2);   // phones: 1x canvas (a quarter of the pixels), it's a blurry backdrop anyway
     w = innerWidth; h = innerHeight; c.width = w * d; c.height = h * d; x.setTransform(d, 0, 0, d, 0, 0);
     x.textBaseline = 'top'; x.fillStyle = '#000'; x.fillRect(0, 0, w, h);
     var n = Math.max(1, Math.floor(w / FS * DENSITY));

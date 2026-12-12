@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-0700';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-0800';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1510,6 +1510,33 @@ function wrongFile(path, body, all){
   if(/\.md$/i.test(path)){ const t = String(body || '').trim();
     if(/^(\/\*|\/\/|\(function|['"]use strict|<!doctype|<html|import\s|const\s|var\s|let\s|function\s)/i.test(t) && (t.match(/\bfunction\b|=>/g) || []).length > 5) return 'a code file'; }
   return '';
+}
+// Facts about runtime errors, found by searching the project, so a fix aims at the real cause instead of guessing:
+// where a "missing" name really is defined (or the names that exist that it probably meant), and the numbered lines
+// around a syntax error. Twice in a row "Can't find variable: createDefaultSim" went unfixed without this.
+function explainErrors(text, files){
+  const notes = [], seen = new Set(), code = [...files].filter(([p, t])=> /\.(m?js|html?)$/i.test(p) && typeof t === 'string');
+  const esc = n=> n.replace(/\$/g, '\\$');
+  const defRx = n=> new RegExp('(function\\s*\\*?\\s+' + esc(n) + '\\s*\\(|\\b(?:var|let|const|class)\\s+' + esc(n) + '\\b|\\b(?:window|globalThis|self|global|root|exports)\\.' + esc(n) + '\\s*=|[{,]\\s*' + esc(n) + '\\s*:\\s*(?:function|\\()|\\bexport\\s+(?:default\\s+)?(?:async\\s+)?(?:function|class|const|let|var)\\s+' + esc(n) + '\\b)');
+  const words = n=> n.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[\s_$]+/).filter(w=> w.length > 2);
+  let defined = null;
+  const allDefs = ()=>{ if(defined) return defined; defined = [];
+    for(const [p, t] of code) for(const m of t.matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\(|\b(?:window|globalThis|global|root)\.([A-Za-z_$][\w$]*)\s*=|^(?:var|let|const|class)\s+([A-Za-z_$][\w$]*)/gm)){ const n = m[1] || m[2] || m[3]; if(n && !defined.some(d=> d.n === n && d.p === p)) defined.push({ n, p }); }
+    return defined; };
+  for(const m of String(text).matchAll(/Can't find variable:\s*([A-Za-z_$][\w$]*)|ReferenceError:\s*(?!Can't)([A-Za-z_$][\w$]*)|\b([A-Za-z_$][\w$]*) is not defined/g)){
+    const n = m[1] || m[2] || m[3]; if(!n || seen.has(n) || /^(ReferenceError|Can)$/.test(n)) continue; seen.add(n);
+    const where = code.filter(([, t])=> defRx(n).test(t)).map(([p])=> p);
+    if(where.length) notes.push('- ' + n + ' IS defined, in ' + where.join(', ') + '. So that code had not run (or is not reachable) where ' + n + ' is used: that file may stop on its own error first (fix that), load later than the code that uses it (script order in index.html), or keep ' + n + ' inside a closure/IIFE without exposing it (window.' + n + ' = ' + n + ').');
+    else { const w = words(n);
+      const near = allDefs().map(d=> ({ ...d, s: words(d.n).filter(x=> w.includes(x)).length })).filter(d=> d.s > 0).sort((a, b)=> b.s - a.s).slice(0, 5);
+      notes.push('- ' + n + ' is defined in NO file of the project.' + (near.length ? ' Names that do exist and may be what was meant: ' + near.map(d=> d.n + ' (' + d.p + ')').join(', ') + '. Use the real name, or add ' + n + ' to the file that owns that job.' : ' Define it in the file that owns that job, or stop using it.')); }
+  }
+  for(const m of String(text).matchAll(/([\w.\/-]+\.m?js)\b[^\n]*?SyntaxError[^\n]*?line (\d+)/g)){
+    const p = m[1], ln = +m[2], t = files.get(p); if(!t || seen.has(p + ln)) continue; seen.add(p + ln);
+    const L = t.split('\n'), a = Math.max(0, ln - 5), b = Math.min(L.length, ln + 4);
+    notes.push('- The syntax error in ' + p + ' is at line ' + ln + ' (the code stops loading there, so nothing below it exists):\n' + L.slice(a, b).map((x, i)=> (a + i + 1 === ln ? '>> ' : '   ') + (a + i + 1) + ' | ' + x).join('\n'));
+  }
+  return notes.join('\n');
 }
 // From a reply with several code blocks, the one that is this file.
 function pickFence(text, path, all){
@@ -3675,6 +3702,8 @@ async function buildProject(c, request, resumeFrom, editBase){
       plan = known || { name: editBase.name || zipName(), summary:'', stack:'', modules: isMod ? 'esm' : 'classic', run:'open index.html in a browser', files: [] };
       for(const p of files.keys()) if(!plan.files.some(f=> f.path === p)) plan.files.push({ path:p, purpose:'', exports:[], uses:[], ids:[] });
       plan.files = plan.files.filter(f=> files.has(f.path));
+      const facts = explainErrors(request, files);
+      if(facts){ request += '\n\n(Checked automatically in the code:\n' + facts + ')'; note('found where the errors come from…'); }
     }
     if(plan && resumeFrom){ for(const [p, t] of Object.entries(resumeFrom.builtFiles || {})) if(String(t).trim()) files.set(p, t);
               note('continuing the project: ' + files.size + ' of ' + plan.files.length + ' files already done'); }
@@ -3978,6 +4007,7 @@ async function buildProject(c, request, resumeFrom, editBase){
         const byPath = new Map();
         for(const it of [...st.issues, ...(rt.issues || []), ...reqIssues]){ if(!byPath.has(it.path)) byPath.set(it.path, []); byPath.get(it.path).push(...it.problems); }
         const issues = [...byPath].map(([path, problems])=> ({ path, problems }));
+        for(const it of issues){ const f = explainErrors(it.problems.map(x=> it.path + ': ' + x).join('\n'), files); if(f) it.problems.push('Checked automatically in the code:\n' + f); }
         return { ok: !issues.length, issues, ran: rt.ran };
       };
       let chk = await checkAll();

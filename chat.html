@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-0900';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-1000';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -3456,7 +3456,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
   if(!kag && !(isCloud() && LICENSE && LICENSE.key)) throw new Error('The project builder needs UNISON Cloud (or your own GPU session).');
   const url = kag ? kag.u + '/v1/chat/completions' : SITE_CFG.cloud.replace(/\/+$/, '') + '/chat';
   const body = kag ? { model:'unison', messages, stream:true, temperature:0.2, max_tokens:maxTokens, chat_template_kwargs:{ enable_thinking:false } }
-                   : { messages, temperature:0.2, max_tokens:maxTokens, reasoning_effort: effort || 'low', ...(OWNER && settings.orModel && settings.orModel !== 'base' ? { model:settings.orModel } : {}) };
+                   : { messages, temperature:0.2, max_tokens:maxTokens, ...(effort === 'default' ? {} : { reasoning_effort: effort || 'low' }), ...(OWNER && settings.orModel && settings.orModel !== 'base' ? { model:settings.orModel } : {}) };
   const headers = { 'Content-Type':'application/json', Authorization:'Bearer ' + (kag ? kag.k : LICENSE.key) };
   let stalls = 0;
   for(let wait = 0; ; wait++){
@@ -3595,7 +3595,7 @@ async function buildProject(c, request, resumeFrom, editBase){
     el.querySelector('.buildnote').textContent = '⚙ ' + (msg.note || 'working…');
     scrollBottom();
   };
-  const showBuild = ()=>{ if(!liveTimer) liveTimer = setTimeout(paintBuild, 220); };
+  const showBuild = ()=>{ if(!liveTimer) liveTimer = setTimeout(paintBuild, 140); };
   const note = (t, tick)=>{
     // everyone sees the real step and a seconds counter (it never names the model)
     if(tick === true) t = noteBase + ' · ' + t;
@@ -3882,6 +3882,40 @@ async function buildProject(c, request, resumeFrom, editBase){
     // 2) write every file, dependencies first, each against the contract and the real APIs of what's already written
     //    Two files at a time once their dependencies are written (one on your own GPU), so a project builds
     //    about twice as fast; a page waits for its scripts, because it needs the element ids they use.
+    // 2a) the way a plain chat reply does it, which works best on cloud models: ONE reply writes every file in order,
+    //     so each file sees the real code of every file before it (no guessing between files, no idle lanes, no
+    //     re-sending the whole contract per file), carrying on by itself through cut-offs. It is also the fastest.
+    //     Any file it misses, or gets wrong, is written on its own below.
+    if(!editBase && LANES === 2 && writeList.some(f=> !(files.has(f.path) && String(files.get(f.path)).trim()))){
+      const todo = writeList.filter(f=> !(files.has(f.path) && String(files.get(f.path)).trim()) && !removed.includes(f.path));
+      const want = p=> todo.find(f=> f.path === p || f.path.endsWith('/' + p) || p.endsWith('/' + f.path));
+      note('writing all ' + todo.length + ' files in one go…');
+      const liveAll = (t)=>{ const blocks = [...t.matchAll(/```[^\n]*\n([\s\S]*?)(?:\n```|$)/g)]; const last = blocks.length ? blocks[blocks.length - 1][1] : '';
+        const f = want(claimedPath(last)) || todo[Math.min(blocks.length - 1, todo.length - 1)] || todo[0];
+        live.clear(); if(f) live.set(f.path, last); showBuild(); };
+      const ask = [{ role:'system', content: BUILD_SYS }, { role:'user', content:
+        'Project: ' + name + ' (' + (plan.stack || '') + ')\nRequest: ' + request + (webCtx ? webCtx.slice(0, 7000) : '') + '\n\nThe contract (all files, what each exports and uses):\n' + contract + '\n\n' + jsRule +
+        '\n\nNow write EVERY file of the project, complete, in this order: ' + todo.map(f=> f.path).join(', ') + '.\n' +
+        'Each file in its own fenced code block whose FIRST line is a comment with its path (// js/main.js, /* style.css */, <!-- index.html -->, <!-- README.md -->). ' +
+        'Later files must use the exact names the earlier files really define. No placeholders, no commentary between the files, nothing left out.' }];
+      let r = await callModel(ask, maxTok, note, liveAll, 'default'), text = r.text;   // the model's own thinking level, like a chat reply
+      for(let k = 0; k < 14 && r.finish === 'length' && !myBuild.stop; k++){
+        note('writing all files: part ' + (k + 2) + '…');
+        const before = text, open = (before.match(/(^|\n)[ \t]*```/g) || []).length % 2 === 1;
+        r = await callModel([...ask, { role:'assistant', content: before }, { role:'user', content:'You were cut off. Continue exactly where you stopped (mid-file if needed), with no repetition and no commentary.' }], maxTok, note, t=> liveAll(before + t), 'default');
+        let more = r.text; if(open) more = more.replace(/^\s*```[\w+#.-]*[ \t]*\n/, '');   // it reopened the block it was in
+        text = before + more;
+      }
+      live.clear();
+      const blocks = [...text.matchAll(/```[^\n]*\n([\s\S]*?)(\n```|$)/g)].filter(m=> m[2] || r.finish !== 'length').map(m=> m[1]);   // a last file still cut off is left for below
+      const loose = [];
+      for(const b of blocks){ const f = want(claimedPath(b)); if(f && !files.has(f.path)) files.set(f.path, stripFence('```\n' + b + '\n```', f.path)); else if(!f) loose.push(b); }
+      for(const b of loose){ const f = todo.find(x=> !files.has(x.path) && looksRight(x.path, b) && !wrongFile(x.path, b, todo.map(y=> y.path))); if(f) files.set(f.path, stripFence('```\n' + b + '\n```', f.path)); }
+      for(const f of todo) if(files.has(f.path) && (!looksRight(f.path, files.get(f.path)) || !String(files.get(f.path)).trim())) files.delete(f.path);
+      const got = todo.filter(f=> files.has(f.path)).length;
+      renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
+      note('wrote ' + got + ' of ' + todo.length + ' files in one go' + (got < todo.length ? ', writing the rest one by one…' : ''));
+    }
     const inPlan = new Set(plan.files.map(f=> f.path)), inProg = new Set();
     const queue = writeList.filter(f=> !(files.has(f.path) && String(files.get(f.path)).trim()) && !removed.includes(f.path) && plan.files.some(x=> x.path === f.path));   // never re-create a file an update removed   // continuing: skip what's written
     let doneN = writeList.length - queue.length, failed = null, waiters = [];

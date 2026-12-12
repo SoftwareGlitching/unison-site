@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-2320';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-2355';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -21,11 +21,11 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <title>UNISON — Chat</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
-<script src="vendor/md.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+<script src="vendor/md.js?v=20261211-2355"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-2320"></script>
+<script src="buildcheck.js?v=20261211-2355"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -584,6 +584,100 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:300;
   #send,#stopbtn{order:3}
 }
 .buildnote{font:12px var(--mono);color:#39ffd0;margin-bottom:8px;text-shadow:0 0 8px rgba(57,255,208,.5);animation:blink 1.2s steps(1) infinite}
+
+/* ================= HACKER TERMINAL theme (from the owner's hacker-terminal-site) =================
+   Pure CSS: same Google Fonts host as before, no outside scripts, no trackers, nothing that reads input.
+   Fonts: Orbitron for titles, JetBrains Mono for everything else. Palette: matrix green, cyan, magenta. */
+:root{
+  --bg:#020604; --bg2:#04100a; --panel:#06150c; --raise:#0a2416;
+  --line:rgba(0,255,65,.22); --line2:rgba(0,255,65,.55);
+  --text:#d8ffe2; --body:#c2f2d0; --muted:#8fb99b; --faint:#5c7d68;
+  --amber:#00ff41; --amber-dim:#00c832; --amber-soft:rgba(0,255,65,.07); --amber-line:rgba(0,255,65,.45);
+  --green:#00e5ff; --green-soft:rgba(0,229,255,.08); --green-line:rgba(0,229,255,.38);
+  --cyan:#00e5ff; --magenta:#ff2a6d; --ink:#021207; --red:#ff3131;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --disp:"Orbitron","JetBrains Mono",ui-monospace,monospace;
+  --glow-g:0 0 12px rgba(0,255,65,.55),0 0 32px rgba(0,255,65,.22);
+  --glow-c:0 0 12px rgba(0,229,255,.5),0 0 28px rgba(0,229,255,.2);
+  --shadow-panel:0 18px 50px rgba(0,0,0,.55),inset 0 0 0 1px rgba(0,255,65,.08);
+}
+body{background:radial-gradient(900px 520px at 85% -5%,rgba(0,255,65,.10),transparent 60%),radial-gradient(800px 500px at -10% 30%,rgba(0,229,255,.07),transparent 60%),linear-gradient(180deg,#04100a 0%,#020604 45%,#04100a 100%);background-color:#020604}
+.msg .bubble,.welcome .sub,.tile span,.fld .fh,.recent button,#prompt,body{font-family:var(--mono)}
+::selection{background:#00ff41;color:#021207}
+::-webkit-scrollbar-thumb{background:#0d3a1e}
+:focus-visible{outline:2px solid #00e5ff;outline-offset:3px;box-shadow:var(--glow-c)}
+/* matrix rain breathes */
+/* the backdrop: the same Matrix rain as the hacker-terminal site, breathing, with the green/cyan glow behind it */
+#rain{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;pointer-events:none;animation:matrix-breathe 7s ease-in-out infinite alternate}
+@keyframes matrix-breathe{from{opacity:.42;filter:brightness(.92) saturate(1)}to{opacity:.62;filter:brightness(1.08) saturate(1.25)}}
+#main{background:radial-gradient(ellipse 80% 55% at 50% -10%,rgba(0,255,65,.12),transparent 60%),radial-gradient(ellipse 60% 45% at 85% 110%,rgba(0,229,255,.07),transparent 60%),rgba(2,6,4,.55)!important}
+#sidebar{background:rgba(4,22,12,.9)!important}
+.welcome{text-shadow:0 2px 12px #000}
+/* CRT: scanlines that drift, vignette with a flicker, and a scan band sweeping down (no blend modes: light on phones) */
+body::before{content:"";position:fixed;inset:0;z-index:9990;pointer-events:none;opacity:1;mix-blend-mode:normal;
+  background:repeating-linear-gradient(to bottom,transparent 0,transparent 2px,rgba(0,0,0,.14) 3px,rgba(0,0,0,.14) 4px);animation:scanline-drift 9s linear infinite}
+body::after{content:"";position:fixed;inset:0;z-index:9991;pointer-events:none;-webkit-mask-image:none;mask-image:none;background-size:auto;
+  background:radial-gradient(ellipse 120% 90% at 50% 50%,transparent 55%,rgba(0,0,0,.42) 100%),linear-gradient(rgba(0,255,65,.025),rgba(0,255,65,.025));animation:crt-flicker 4.2s steps(1) infinite}
+html::after{content:"";position:fixed;left:0;right:0;top:-18vh;height:16vh;z-index:9992;pointer-events:none;background:linear-gradient(to bottom,transparent,rgba(0,255,65,.055),transparent);animation:scanband-sweep 8s linear infinite}
+@keyframes scanline-drift{from{background-position:0 0}to{background-position:0 48px}}
+@keyframes crt-flicker{0%,100%{opacity:1}3%{opacity:.86}4%{opacity:1}42%{opacity:.78}43%{opacity:1}44%{opacity:.92}45%{opacity:1}79%{opacity:.84}80%{opacity:1}}
+@keyframes scanband-sweep{from{transform:translateY(0)}to{transform:translateY(135vh)}}
+/* a project running full screen gets the screen to itself */
+body.pv-open::before,body.pv-open::after{display:none}
+html:has(body.pv-open)::after{display:none}
+/* titles: Orbitron with neon flicker; the welcome title glitches now and then */
+.sb-head .tt,.welcome h1,.menu-title,.gatecard h3,.mcard h3,.drawer h2,.drawer h3{font-family:var(--disp);letter-spacing:.04em}
+.sb-head .tt{animation:neon-flicker 5s linear infinite;color:#00ff41}
+.welcome h1{text-shadow:0 0 10px rgba(0,255,65,.45)}
+.welcome h1 em{background:none!important;color:#00e5ff!important;-webkit-text-fill-color:#00e5ff!important;text-shadow:var(--glow-c)!important;animation:neon-flicker 6s linear infinite}
+@keyframes neon-flicker{0%,6%,8%,100%{opacity:1;text-shadow:0 0 8px rgba(0,255,65,.9),0 0 26px rgba(0,255,65,.45)}7%{opacity:.45;text-shadow:none}42%,44%{opacity:1}43%{opacity:.55;text-shadow:none}71%{opacity:1}72%{opacity:.65}73%{opacity:1}}
+.glitch::before{color:#00e5ff;text-shadow:-2px 0 #00e5ff}
+.glitch::after{color:#ff2a6d;text-shadow:2px 0 #ff2a6d}
+/* panels: dark glass with a hairline green edge */
+#sidebar,.drawer,.mcard,.gatecard{background:rgba(4,22,12,.92)!important;border-color:rgba(0,255,65,.22)!important}
+.msg .bubble{background:rgba(4,22,12,.82);border-color:rgba(0,255,65,.22);box-shadow:var(--shadow-panel)}
+.msg.user .bubble{border-color:rgba(0,229,255,.35);box-shadow:0 18px 50px rgba(0,0,0,.5),inset 0 0 0 1px rgba(0,229,255,.08)}
+.msg .bubble pre{background:#020a05;border-color:rgba(0,255,65,.22)}
+.msg .bubble pre code{color:#7dff9e}
+.msg .bubble a{color:#00e5ff;border-bottom-color:rgba(0,229,255,.4)}
+.msg .who .role{color:#00ff41;text-shadow:0 0 8px rgba(0,255,65,.6)}
+.msg.user .who .role{color:#00e5ff;text-shadow:0 0 8px rgba(0,229,255,.5)}
+.msg.ai .bubble::before,.msg.ai .bubble::after{border-color:#00ff41}
+/* composer: glows on focus */
+#box{background:rgba(4,22,12,.9);border-color:rgba(0,255,65,.3)}
+#box:focus-within{border-color:#00ff41;animation:neon-pulse 2.4s ease-in-out infinite alternate}
+@keyframes neon-pulse{from{box-shadow:0 0 6px rgba(0,255,65,.35),inset 0 0 6px rgba(0,255,65,.08)}to{box-shadow:0 0 22px rgba(0,255,65,.75),0 0 44px rgba(0,229,255,.3),inset 0 0 12px rgba(0,255,65,.16)}}
+#prompt::placeholder{color:#5c7d68}
+/* buttons: green with a light sheen that sweeps across, a tiny glitch when pressed */
+#send,.btn.primary,#newchat{background:#00ff41!important;color:#021207!important;position:relative;overflow:hidden;box-shadow:0 0 18px rgba(0,255,65,.35)!important}
+#send::after,.btn.primary::after,#newchat::after{content:"";position:absolute;top:0;left:-80%;width:55%;height:100%;transform:skewX(-22deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:sheen 4.5s ease-in-out infinite;pointer-events:none}
+@keyframes sheen{0%,70%{left:-80%}100%{left:130%}}
+#send:active,.btn.primary:active,#newchat:active,.tbtn:active,.cbtn:active,.mbtn:active{animation:btn-glitch .3s steps(2) 1}
+@keyframes btn-glitch{0%{transform:translate(0)}33%{transform:translate(-2px,1px)}66%{transform:translate(2px,-1px)}100%{transform:translate(0)}}
+.tbtn,.cbtn,.mbtn,#connpill,.chip{border-color:rgba(0,255,65,.22);transition:color .2s,border-color .2s,box-shadow .25s}
+.tbtn:hover,.cbtn:hover,.mbtn:hover,.chip:hover{color:#00ff41;border-color:rgba(0,255,65,.55);box-shadow:var(--glow-g)}
+/* code reads like a real code file: syntax colors in the theme's palette */
+.msg .bubble pre code,.livefile pre code{color:#c9ffd9}
+.tk-kw{color:#ff2a6d}
+.tk-str{color:#ffb000}
+.tk-num{color:#c792ff}
+.tk-cm{color:#5c7d68;font-style:italic}
+.tk-fn{color:#00e5ff}
+.tk-prop{color:#7dff9e}
+.tk-dec{color:#ffd27a}
+.tk-tag{color:#ff2a6d}
+.tk-attr{color:#00e5ff}
+.tk-sel{color:#7dff9e}
+/* new messages arrive with a short decode-in */
+.msg{animation:term-in .35s cubic-bezier(.16,1,.3,1) both}
+@keyframes term-in{from{opacity:0;transform:translateY(8px);filter:blur(2px)}to{opacity:1;transform:none;filter:none}}
+/* status line stays blue as before */
+.wake,.mc>.caret:only-child::before{font-family:var(--mono)}
+@media (prefers-reduced-motion:reduce){
+  #rain,body::before,body::after,html::after,.sb-head .tt,.welcome h1 em,#box:focus-within,#send::after,.btn.primary::after,#newchat::after,.msg{animation:none!important}
+  html::after{display:none}
+}
 </style>
 </head>
 <body>
@@ -3328,7 +3422,9 @@ async function buildProject(c, request, resumeFrom, editBase){
     }
     for(const [p, t] of live){ const box = [...el.querySelectorAll('.livefile')].find(b=> b.dataset.p === p); if(!box) continue;
       box.querySelector('.lfh').textContent = '✎ writing ' + p + ' · ' + (t.match(/\n/g) || []).length + ' lines';
-      const code = box.querySelector('code'), tail = t.length > 8000 ? t.slice(-8000) : t; if(code.textContent !== tail) code.textContent = tail;
+      const code = box.querySelector('code'), tail = t.length > 8000 ? t.slice(-8000) : t;
+      if(code.dataset.len !== String(tail.length)){ code.dataset.len = String(tail.length);
+        if(window.unisonHL) code.innerHTML = unisonHL(tail, p.split('.').pop()); else code.textContent = tail; }
       const pre = box.querySelector('pre'); pre.scrollTop = pre.scrollHeight; }
     el.querySelector('.buildnote').textContent = '⚙ ' + (msg.note || 'working…');
     scrollBottom();
@@ -3901,30 +3997,6 @@ function tryRebuildHandoff(){
   buildProject(c, req);
 }
 </script>
-<script>
-/* digital rain behind the chat */
-(function(){
-  var c = document.getElementById('rain'); if(!c) return;
-  var x = c.getContext('2d'), cols = [], fs = 16, w = 0, h = 0, last = 0;
-  var ch = 'アイウエオカキクケコサシスセソタチツテトナニヌネノ0123456789ABCDEF<>/{}$#@';
-  function size(){ var d = Math.min(window.devicePixelRatio || 1, 2); w = innerWidth; h = innerHeight; c.width = w * d; c.height = h * d; x.setTransform(d,0,0,d,0,0);
-    cols = Array(Math.ceil(w / fs)).fill(0).map(function(){ return Math.random() * -h / fs; }); x.fillStyle = '#020503'; x.fillRect(0,0,w,h); }
-  size(); addEventListener('resize', size);
-  var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function frame(t){
-    requestAnimationFrame(frame);
-    if(document.hidden || document.body.classList.contains('pv-open') || t - last < 50) return; last = t; draw();
-  }
-  function draw(){
-    x.fillStyle = 'rgba(2,5,3,.09)'; x.fillRect(0,0,w,h);
-    x.font = fs + 'px "IBM Plex Mono", monospace';
-    for(var i = 0; i < cols.length; i++){
-      var y = cols[i] * fs; if(y > 0){ x.fillStyle = Math.random() < .03 ? '#d0ffde' : '#00ff66'; x.fillText(ch[(Math.random() * ch.length) | 0], i * fs, y); }
-      cols[i] = y > h && Math.random() > .975 ? 0 : cols[i] + 1;
-    }
-  }
-  if(still){ for(var k = 0; k < 60; k++) draw(); } else requestAnimationFrame(frame);
-})();
-</script>
+<script src="rain.js?v=20261211-2355"></script>
 </body>
 </html>

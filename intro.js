@@ -4,7 +4,7 @@
   if (window.__unisonIntro) return; window.__unisonIntro = true;
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const css = `
-#u-intro{position:fixed;inset:0;z-index:9999;background:#010302;color:#c9ffd9;font:13px/1.6 "IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+#u-intro{position:fixed;inset:0;z-index:9999;background:#010302;color:#c9ffd9;font:13px/1.6 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
   display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer;-webkit-user-select:none;user-select:none}
 #u-intro canvas{position:absolute;inset:0;width:100%;height:100%;opacity:.55}
 #u-intro::before{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(to bottom,rgba(255,255,255,.035) 0 1px,transparent 1px 3px);z-index:2}
@@ -18,9 +18,9 @@
 #u-intro .ui-mark svg{width:58px;height:58px;overflow:visible;filter:drop-shadow(0 0 14px rgba(0,255,102,.7))}
 #u-intro .ui-mark circle{fill:none;stroke-width:2.6;transform-box:fill-box;transform-origin:center}
 #u-intro .ui-mark .a{stroke:#00ff66} #u-intro .ui-mark .b{stroke:#39ffd0}
-#u-intro .ui-name{position:relative;font-weight:700;font-size:clamp(34px,9vw,58px);letter-spacing:.28em;color:#e6fff0;text-shadow:0 0 18px rgba(0,255,102,.75),0 0 40px rgba(0,255,102,.35)}
+#u-intro .ui-name{position:relative;font-family:"Orbitron","JetBrains Mono",monospace;font-weight:900;font-size:clamp(34px,9vw,58px);letter-spacing:.28em;color:#e6fff0;text-shadow:0 0 18px rgba(0,255,102,.75),0 0 40px rgba(0,255,102,.35)}
 #u-intro .ui-name::before,#u-intro .ui-name::after{content:"UNISON";position:absolute;inset:0;opacity:0}
-#u-intro .ui-name::before{color:#39ffd0} #u-intro .ui-name::after{color:#ff3df0}
+#u-intro .ui-name::before{color:#00e5ff} #u-intro .ui-name::after{color:#ff2a6d}
 #u-intro .ui-ok{margin:22px auto 0;width:max-content;padding:6px 16px;border:1px solid #00ff66;color:#00ff66;letter-spacing:.32em;font-weight:700;font-size:12px;opacity:0;
   text-shadow:0 0 8px rgba(0,255,102,.8);box-shadow:0 0 18px rgba(0,255,102,.35),inset 0 0 12px rgba(0,255,102,.15)}
 #u-intro .ui-skip{position:absolute;z-index:3;bottom:calc(18px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;color:#3b7d52;font-size:11px;letter-spacing:.2em}

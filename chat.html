@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-1300';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-1400';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -3493,7 +3493,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
         try{ const j = JSON.parse(d); const ch = j.choices && j.choices[0]; if(!ch) continue;
           if(ch.delta){ text += ch.delta.content || ''; think += ch.delta.reasoning_content || ch.delta.reasoning || '';
             if(ch.delta.thinking || ch.delta.reasoning || ch.delta.reasoning_content) thinkN++; if(ch.delta.content) gotText = true;
-            if(onText && ch.delta.content){ const now = performance.now(); if(now - lastUi > 100){ lastUi = now; if(onText(text) === 'abort') cut = true; } } }
+            if(onText && ch.delta.content && onText(text) === 'abort') cut = true; }   // onText only stores the text: the screen draws it on its own
           if(ch.finish_reason) finish = ch.finish_reason;
           if(j.error) throw new Error(j.error.message || 'model error'); }catch(e){ if(/model error|error/i.test(e.message) && !/JSON/.test(e.message)) throw e; }
       }
@@ -3592,17 +3592,29 @@ async function buildProject(c, request, resumeFrom, editBase){
       el.innerHTML = '<div class="buildtop">' + md(top) + '</div>' + [...live.keys()].map(p=> '<div class="livefile" data-p="' + esc(p) + '"><div class="lfh"></div><pre><code></code></pre></div>').join('') + '<div class="buildnote"></div>';
       el.classList.add('live');
     }
+    let more = false;
     for(const [p, v] of live){ const box = [...el.querySelectorAll('.livefile')].find(b=> b.dataset.p === p); if(!box) continue;
-      const t = typeof v === 'function' ? v() : String(v || '');
-      box.querySelector('.lfh').textContent = '✎ writing ' + p + ' · ' + (t.match(/\n/g) || []).length + ' lines';
-      const code = box.querySelector('code'), tail = t.length > 8000 ? t.slice(-8000) : t;
+      const full = typeof v === 'function' ? v() : String(v || '');
+      // typewriter: every screen frame (60-120 a second) shows a few more characters, catching up with what has
+      // arrived, so the code and the line count flow continuously instead of jumping in chunks
+      let sh = shown.get(p) || 0; if(sh > full.length) sh = 0;
+      sh = Math.min(full.length, sh + Math.max(3, Math.ceil((full.length - sh) * 0.12))); shown.set(p, sh);
+      if(sh < full.length) more = true;
+      const t = full.slice(0, sh);
+      let nl = lineCount.get(p) || [0, 0]; if(nl[0] > sh) nl = [0, 0];
+      for(let i = nl[0]; i < sh; i++) if(full.charCodeAt(i) === 10) nl[1]++;
+      nl[0] = sh; lineCount.set(p, nl);
+      box.querySelector('.lfh').textContent = '✎ writing ' + p + ' · ' + nl[1] + ' lines';
+      const code = box.querySelector('code'), tail = t.length > 3000 ? t.slice(-3000) : t;
       if(code.dataset.len !== String(tail.length)){ code.dataset.len = String(tail.length);
         if(window.unisonHL) code.innerHTML = unisonHL(tail, p.split('.').pop()); else code.textContent = tail; }
       const pre = box.querySelector('pre'); pre.scrollTop = pre.scrollHeight; }
     el.querySelector('.buildnote').textContent = '⚙ ' + (msg.note || 'working…');
     scrollBottom();
+    if(more) showBuild();   // keep typing next frame
   };
-  const showBuild = ()=>{ if(!liveTimer) liveTimer = setTimeout(paintBuild, 140); };
+  const shown = new Map(), lineCount = new Map();
+  const showBuild = ()=>{ if(!liveTimer) liveTimer = requestAnimationFrame(paintBuild); };
   const note = (t, tick)=>{
     // everyone sees the real step and a seconds counter (it never names the model)
     if(tick === true) t = noteBase + ' · ' + t;

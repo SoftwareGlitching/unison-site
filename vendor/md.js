@@ -79,12 +79,17 @@
     return out + esc(code.slice(i));
   }
   function highlight(code, lang) {
-    if (code.length > 60000) return esc(code);   // very long files stay plain so phones stay fast
+    // colors cost one element per word: big files, and more than ~40k characters of colored code per message, stay plain
+    // so long chats full of projects never use too much memory on a phone
+    if (code.length > 20000 || hlBudget - code.length < 0) return esc(code);
+    hlBudget -= code.length;
     let kind = LANGS[(lang || "").toLowerCase()];
     if (!kind) kind = /^\s*(<!doctype|<html|<[a-z]+[\s>])/i.test(code) ? "html" : /^\s*([.#@:]?[\w-]+[^{}\n]*\{)/.test(code) && /:\s*[^;]+;/.test(code) && !/\bfunction\b|=>|\bconst\b/.test(code) ? "css" : "js";
     try { return kind === "html" ? htmlHL(code) : kind === "css" ? cssHL(code) : codeHL(code, kind); } catch (e) { return esc(code); }
   }
+  let hlBudget = 40000;
   function parse(src, opts = {}) {
+    if (!opts.__inner) hlBudget = 40000;
     const lines = String(src || "").replace(/\r\n?/g, "\n").split("\n");
     const out = []; let i = 0;
     const isTableSep = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
@@ -105,7 +110,7 @@
       if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out.push("<hr>"); i++; continue; }
       if (/^\s*>/.test(l)) {
         const q = []; while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ""));
-        out.push("<blockquote>" + parse(q.join("\n"), opts) + "</blockquote>"); continue;
+        out.push("<blockquote>" + parse(q.join("\n"), Object.assign({}, opts, { __inner: true })) + "</blockquote>"); continue;
       }
       if (l.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1])) {
         const head = cells(l); i += 2; const rows = [];

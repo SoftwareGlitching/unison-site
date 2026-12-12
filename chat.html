@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-2355';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-0000';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -22,10 +22,10 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
-<script src="vendor/md.js?v=20261211-2355"></script>
+<script src="vendor/md.js?v=20261212-0000"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-2355"></script>
+<script src="buildcheck.js?v=20261212-0000"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -610,7 +610,7 @@ body{background:radial-gradient(900px 520px at 85% -5%,rgba(0,255,65,.10),transp
 /* matrix rain breathes */
 /* the backdrop: the same Matrix rain as the hacker-terminal site, breathing, with the green/cyan glow behind it */
 #rain{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;pointer-events:none;animation:matrix-breathe 7s ease-in-out infinite alternate}
-@keyframes matrix-breathe{from{opacity:.42;filter:brightness(.92) saturate(1)}to{opacity:.62;filter:brightness(1.08) saturate(1.25)}}
+@keyframes matrix-breathe{from{opacity:.42}to{opacity:.62}}
 #main{background:radial-gradient(ellipse 80% 55% at 50% -10%,rgba(0,255,65,.12),transparent 60%),radial-gradient(ellipse 60% 45% at 85% 110%,rgba(0,229,255,.07),transparent 60%),rgba(2,6,4,.55)!important}
 #sidebar{background:rgba(4,22,12,.9)!important}
 .welcome{text-shadow:0 2px 12px #000}
@@ -670,10 +670,16 @@ html:has(body.pv-open)::after{display:none}
 .tk-attr{color:#00e5ff}
 .tk-sel{color:#7dff9e}
 /* new messages arrive with a short decode-in */
-.msg{animation:term-in .35s cubic-bezier(.16,1,.3,1) both}
-@keyframes term-in{from{opacity:0;transform:translateY(8px);filter:blur(2px)}to{opacity:1;transform:none;filter:none}}
+/* only the newest message slides in (opacity + position only: animating many messages, or blur, crashes phones) */
+#chatinner>.msg:last-child{animation:term-in .3s cubic-bezier(.16,1,.3,1) both}
+@keyframes term-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 /* status line stays blue as before */
 .wake,.mc>.caret:only-child::before{font-family:var(--mono)}
+@media (hover:none),(pointer:coarse){
+  body::before{animation:none!important}
+  #box:focus-within{animation:none!important;box-shadow:0 0 16px rgba(0,255,65,.45),inset 0 0 8px rgba(0,255,65,.1)}
+  .sb-head .tt,.welcome h1 em{animation:none!important}
+}
 @media (prefers-reduced-motion:reduce){
   #rain,body::before,body::after,html::after,.sb-head .tt,.welcome h1 em,#box:focus-within,#send::after,.btn.primary::after,#newchat::after,.msg{animation:none!important}
   html::after{display:none}
@@ -1752,6 +1758,11 @@ function buildMsg(m, idx){
   mc.innerHTML = md(m.building ? collapseFiles(m.content || '') : (m.content || ''));
   if(m.role === 'assistant' && !m.err) addFileButtons(mc, idx);
   if(m.role === 'assistant' && (m.projChanges || m.projNote)) addProjBar(d, m);
+  if(m.interrupted && m.buildPlan && !m.buildDone && !m.building){
+    const b = document.createElement('button'); b.className = 'mbtn'; b.style.cssText = 'margin-top:10px;color:#00ff41;border-color:rgba(0,255,65,.55)';
+    b.innerHTML = '<i data-lucide="play"></i>Finish this build'; b.onclick = ()=>{ b.disabled = true; resumeBuild(cur(), idx); };
+    mc.appendChild(b); setTimeout(icons, 0);
+  }
   if(m.building){ mc.classList.add('live'); mc.querySelectorAll('.zipbar').forEach(z=> z.remove());   // download-all appears when the build is done
     const n = document.createElement('div'); n.className = 'buildnote'; n.textContent = '⚙ ' + (m.note || 'working…'); mc.appendChild(n); }
   if(!m.builtFiles && m.role === 'assistant' && !m.err && idx > 0 && mc.querySelector('.zipbar')){
@@ -3958,24 +3969,24 @@ function recoverInterrupted(){
     c.messages.forEach((m, i)=>{
       if(!m.building) return;
       delete m.building; delete m.note; m.buildDone = false; m.interrupted = true;
-      if(!/the app closed/.test(m.content || '')) m.content = (m.content || '') + '\n\n*(the app closed while this was being built: picking it up again…)*';
+      if(!/the app closed/.test(m.content || '')) m.content = (m.content || '') + '\n\n*(the app closed while this was being built. Tap "Finish this build" or say "continue".)*';
       if(m.buildPlan && (!resume || (m.t || 0) > (resume.m.t || 0))) resume = { c, m, i };
     });
   }
   persist(); renderConvs(); if(cur()) renderChat();
   if(!resume) return;
-  const { c, m, i } = resume;
-  setTimeout(async ()=>{
-    if(building || BUSY.has(c.id)) return;
-    if(currentId !== c.id){ currentId = c.id; renderConvs(); renderChat(); }
-    toast('Finishing the build that was interrupted when the app closed…', true);
-    m.buildDone = true;   // replaced by the resumed build below
-    try{
-      await ensureAssets(c);
-      if(m.buildEdit) await buildProject(c, m.buildRequest || 'finish the update', null, { files: projectAt(c, i), plan: m.buildPlan, name: m.buildName, assetList: c.messages.slice(0, i + 1).flatMap(x=> x.assetList || []) });
-      else await buildProject(c, m.buildRequest || 'finish the project', m);
-    }catch(e){ toast('Could not resume the build: ' + e.message, false); }
-  }, 2500);
+  // No automatic restart: if that build is what crashed the page, restarting it at every launch would crash the app
+  // again and again ("A problem repeatedly occurred"). The message gets a "Finish this build" button instead.
+  setTimeout(()=> toast('A build was interrupted when the app closed. Tap "Finish this build" in that chat to complete it.', true), 2500);
+}
+async function resumeBuild(c, i){
+  const m = c.messages[i]; if(!m || m.buildDone || building || BUSY.has(c.id)) return;
+  m.buildDone = true; persist();
+  try{
+    await ensureAssets(c);
+    if(m.buildEdit) await buildProject(c, m.buildRequest || 'finish the update', null, { files: projectAt(c, i), plan: m.buildPlan, name: m.buildName, assetList: c.messages.slice(0, i + 1).flatMap(x=> x.assetList || []) });
+    else await buildProject(c, m.buildRequest || 'finish the project', m);
+  }catch(e){ toast('Could not resume the build: ' + e.message, false); }
 }
 // Web Studio hands a captured page here to be rebuilt as the user's own working app (own brand, own backend).
 function tryRebuildHandoff(){
@@ -3997,6 +4008,6 @@ function tryRebuildHandoff(){
   buildProject(c, req);
 }
 </script>
-<script src="rain.js?v=20261211-2355"></script>
+<script src="rain.js?v=20261212-0000"></script>
 </body>
 </html>

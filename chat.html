@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-1600';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-1700';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -3506,6 +3506,10 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
       if(outer && outer.aborted) throw new Error('stopped');
       if(!stalled && wasAway() && !(outer && outer.aborted) && stalls++ < 6){ await untilBack(); continue; }   // app was in the background
       if(stalled && stalls++ < 3) continue;          // stuck mid-reply: ask again
+      // the connection dropped mid-reply ("Load failed" on iPhone, a network blip): wait a moment and ask again
+      // rather than stopping the whole build
+      if(/load failed|network|failed to fetch|connection|terminated|reset|socket|ended unexpectedly/i.test(String(e && e.message)) && stalls++ < 5){
+        onTick && onTick('connection dropped, trying again…'); await new Promise(res=> setTimeout(res, 1500 * stalls)); continue; }
       throw stalled ? new Error('UNISON stopped responding: try again in a minute') : e;
     }
     clearInterval(dog);
@@ -4167,7 +4171,8 @@ async function buildProject(c, request, resumeFrom, editBase){
     delete msg.building; delete msg.note;
     if(files.size) renderBuilt();
     if(e.message === 'stopped' || e.name === 'AbortError'){ msg.content += '\n\n_Stopped. ' + files.size + ' file(s) were written: the zip below has them._'; if(files.size){ keepBuilt(msg, files); msg.buildName = msg.buildName || 'project'; } }
-    else { msg.content += (msg.content ? '\n\n' : '') + 'The project builder stopped: ' + e.message + (files.size ? '. The ' + files.size + ' file(s) written so far are in the zip below.' : ''); msg.err = !files.size; if(files.size) keepBuilt(msg, files); }
+    else { msg.content += (msg.content ? '\n\n' : '') + 'The project builder stopped: ' + e.message + (files.size ? '. The ' + files.size + ' file(s) written so far are in the zip below. Tap **Finish this build** to write the rest.' : ''); msg.err = !files.size; if(files.size) keepBuilt(msg, files);
+      if(files.size && msg.buildPlan && !msg.buildDone) msg.interrupted = true; }   // the "Finish this build" button picks it up
     persist(); if(currentId === c.id) renderChat();
   }finally{ if(building === myBuild) building = null; setBusy(false, c.id); if(currentId !== c.id){ renderConvs(); toast('Project ready in “' + (c.title || 'another chat') + '”', true); } }
 }

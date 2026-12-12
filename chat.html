@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1840';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-2140';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-1840"></script>
+<script src="buildcheck.js?v=20261211-2140"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -1403,7 +1403,10 @@ function previewProject(files, name, forceLite){
     if(!errs.includes(line) && errs.length < 10) errs.push(line);
     bar.querySelector('span').textContent = '⚠ ' + errs.length + ' error' + (errs.length === 1 ? '' : 's') + ': ' + errs[0]; bar.classList.add('on'); };
   addEventListener('message', onMsg);
-  const close = ()=>{ removeEventListener('message', onMsg); fr.srcdoc = ''; ov.remove(); document.body.classList.remove('pv-open'); try{ localStorage.removeItem(PV_LIVE); }catch(e){} };
+  // leaving the app on purpose (switching apps, closing it) is not a crash: only a preview that dies on screen counts
+  const onVis = ()=>{ try{ if(document.hidden) localStorage.removeItem(PV_LIVE); else localStorage.setItem(PV_LIVE, JSON.stringify({ name: key, t: Date.now() })); }catch(e){} };
+  document.addEventListener('visibilitychange', onVis);
+  const close = ()=>{ removeEventListener('message', onMsg); document.removeEventListener('visibilitychange', onVis); fr.srcdoc = ''; ov.remove(); document.body.classList.remove('pv-open'); try{ localStorage.removeItem(PV_LIVE); }catch(e){} };
   const start = ()=>{ errs = []; hidden = false; bar.classList.remove('on');
     try{ localStorage.setItem(PV_LIVE, JSON.stringify({ name: key, t: Date.now() })); }catch(e){}   // still set after a crash = it crashed
     ov.querySelector('.fpv-lite').classList.toggle('on', lite); fr.srcdoc = pg.html; };
@@ -2249,7 +2252,10 @@ async function stream(c, depth){
   const kick = ()=>{ if(!rafOn){ rafOn = true; requestAnimationFrame(frame); } };
   const paint = ()=> kick();
 
+  let lastSave = Date.now();
+  const savePartial = ()=>{ if(acc && Date.now() - lastSave > 3000){ lastSave = Date.now(); c.partial = { content: acc, model, t: Date.now() }; persist(); } };
   const onPayload = j=>{
+    savePartial();
     if(cloud){
       const d = j.choices?.[0]?.delta?.content;
       if(d) acc += d;
@@ -2373,11 +2379,12 @@ async function stream(c, depth){
       meta = { eval_count: Math.round(acc.length/4), eval_duration:(performance.now()-t0)*1e6, est:true };
     }
     const amsg = { role:'assistant', content:acc, model, t:Date.now(), stats: rate(meta), sources: lastU && lastU.web ? lastU.web.sources : undefined };
-    c.messages.push(amsg);
+    delete c.partial; c.messages.push(amsg);
     try{ await projAfterReply(c, amsg); }catch(e){ toast('Project: ' + e.message, false); }
     persist();
   }catch(err){
     warmStop();
+    delete c.partial;
     if(err.name === 'AbortError'){
       if(acc) c.messages.push({ role:'assistant', content:acc+' *(stopped)*', model, t:Date.now() });
       persist();
@@ -3800,10 +3807,43 @@ window.unisonBoot = async (acc)=>{
   showMenu();
   await connect(false);
   renderWelcomeIfEmpty();
+  recoverInterrupted();
   if(PENDING_HOST && OWNER) addHost(PENDING_HOST).catch(e=> toast(e.message, false));
   PENDING_HOST = '';
   if(OWNER) tryRebuildHandoff();
 };
+// The app was closed (or iPhone stopped it) in the middle of something: nothing that was already written is lost.
+// A reply cut off mid-stream is kept and can be continued; a build or update that was running is picked up again
+// automatically (same plan, the files already written are kept), so it finishes instead of hanging forever.
+function recoverInterrupted(){
+  let resume = null;
+  for(const c of convs){
+    if(c.partial && c.partial.content){
+      c.messages.push({ role:'assistant', content: c.partial.content + '\n\n*(the app closed before this reply finished: say "continue" and I\'ll pick it up)*', model: c.partial.model, t: c.partial.t, interrupted: true });
+    }
+    delete c.partial;
+    c.messages.forEach((m, i)=>{
+      if(!m.building) return;
+      delete m.building; delete m.note; m.buildDone = false; m.interrupted = true;
+      if(!/the app closed/.test(m.content || '')) m.content = (m.content || '') + '\n\n*(the app closed while this was being built: picking it up again…)*';
+      if(m.buildPlan && (!resume || (m.t || 0) > (resume.m.t || 0))) resume = { c, m, i };
+    });
+  }
+  persist(); renderConvs(); if(cur()) renderChat();
+  if(!resume) return;
+  const { c, m, i } = resume;
+  setTimeout(async ()=>{
+    if(building || BUSY.has(c.id)) return;
+    if(currentId !== c.id){ currentId = c.id; renderConvs(); renderChat(); }
+    toast('Finishing the build that was interrupted when the app closed…', true);
+    m.buildDone = true;   // replaced by the resumed build below
+    try{
+      await ensureAssets(c);
+      if(m.buildEdit) await buildProject(c, m.buildRequest || 'finish the update', null, { files: projectAt(c, i), plan: m.buildPlan, name: m.buildName, assetList: c.messages.slice(0, i + 1).flatMap(x=> x.assetList || []) });
+      else await buildProject(c, m.buildRequest || 'finish the project', m);
+    }catch(e){ toast('Could not resume the build: ' + e.message, false); }
+  }, 2500);
+}
 // Web Studio hands a captured page here to be rebuilt as the user's own working app (own brand, own backend).
 function tryRebuildHandoff(){
   let data; try{ data = JSON.parse(localStorage.getItem('unison_ws_rebuild') || 'null'); }catch(e){ data = null; }

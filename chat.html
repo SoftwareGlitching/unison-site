@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-0400';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-0500';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -775,7 +775,7 @@ html:has(body.pv-open)::after{display:none}
     </div>
     <div class="fld owneronly">
       <label for="set-img">Image model (owner)</label>
-      <select id="set-img"><option value="flux">Flux.1 · Pollinations (members' default)</option><option value="turbo">Turbo (SDXL) · Pollinations · fast</option></select>
+      <select id="set-img"><option value="flux">Flux.1 · Cloudflare (members' default; SDXL, then Pollinations, as backup)</option><option value="sdxl">Stable Diffusion XL · Cloudflare</option><option value="turbo">Turbo (SDXL) · Pollinations · fast</option></select>
       <div class="fh">Test models to pick a Flux replacement. Everything marked <b>GPU</b> wakes up its own Kaggle GPU automatically (setup guide Part 3): the first picture after a break takes about 5 minutes, Chroma and the video models up to 30. Video models make short clips. Members always get Flux.</div>
     </div>
     <div class="fld owneronly">
@@ -2007,9 +2007,9 @@ async function genImage(prompt, forceModel){
     persist(); renderChat(); return;
   }
   const url = SITE_CFG.cloud   // through UNISON Cloud, so the picture never names the model behind it (falls back to direct)
-    ? SITE_CFG.cloud.replace(/\/+$/,'') + '/img?p=' + encodeURIComponent(prompt) + '&seed=' + seed
+    ? SITE_CFG.cloud.replace(/\/+$/,'') + '/img?p=' + encodeURIComponent(prompt) + '&seed=' + seed + (im === 'sdxl' ? '&m=sdxl' : '')
     : 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) + '?width=1024&height=1024&nologo=true&model=flux&seed=' + seed;
-  c.messages.push({ role:'assistant', kind:'image', prompt, url, model:'flux', t:Date.now() });
+  c.messages.push({ role:'assistant', kind:'image', prompt, url, model: im === 'sdxl' ? 'sdxl' : 'flux', t:Date.now() });
   persist();
   renderChat();
 }

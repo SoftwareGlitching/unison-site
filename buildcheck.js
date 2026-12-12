@@ -217,6 +217,17 @@ function checkProject(filesIn){
       }
     }
   }
+  // errors silenced on purpose: empty catch blocks around calls into other files hide exactly the bugs that make a
+  // game draw nothing (a 'world.draw' that doesn't exist fails quietly every frame), and inline "compatibility
+  // bridges" in the page that rename other files' functions mean the files never agreed in the first place
+  for(const [p, t] of files){
+    if(isJS(p)){ const src = stripComments(t); let n = 0;   // browser features that may be missing (sound, storage, vibration…) are fair to try quietly
+      for(const m of src.matchAll(/catch\s*(\(\s*\w*\s*\))?\s*\{\s*\}/g)) if(!/localStorage|sessionStorage|AudioContext|\.resume\(|\.suspend\(|vibrate|Fullscreen|orientation\.lock|\.play\(|JSON\.parse|removeEventListener|setPointerCapture|releasePointerCapture/.test(src.slice(Math.max(0, m.index - 220), m.index))) n++;
+      if(n >= 5) add(p, 'silences errors with ' + n + ' empty catch blocks (catch(e){}), so calls that fail (a method another file does not have, a wrong name) do nothing instead of showing an error. Remove those try/catch wrappers, call the other files\' real functions by their exact names, and let real errors show.'); }
+    if(isHTML(p)){ for(const m of t.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)){
+      const body = m[1]; if(body.split('\n').length > 25 && /compatib|bridge|shim|alias|polyfill for|contract names|missing (contract|global)/i.test(body))
+        add(p, 'contains an inline "compatibility bridge" script (' + body.split('\n').length + ' lines) that renames or fakes other files\' functions. Remove it and fix the scripts themselves so they use each other\'s real names; the bridge only hides that the files disagree.'); } }
+  }
   // scripts the page loads that only export functions and never run them ("export function init(){…}" and no call)
   const allJS = [...files].filter(([p]) => isJS(p)).map(([, t]) => stripComments(t)).join('\n');
   const importedNames = new Set(); for(const [p, t] of files) if(isJS(p)) for(const im of jsImports(t)) (im.names || []).forEach(n => importedNames.add(n));
@@ -451,7 +462,7 @@ function probeScript(tag, texts, mode, ms){
     // a page that shows NOTHING after loading (no visible text or buttons, the canvas one flat colour) is broken even
     // with no errors: usually a screen shown with style.display while a CSS class still keeps it display:none
     'setTimeout(function(){try{var vis=function(e){var r=e.getBoundingClientRect();if(r.width<2||r.height<2)return false;var s=getComputedStyle(e);return s.visibility!=="hidden"&&+s.opacity>0.05};' +
-    'var txt=[].slice.call(document.querySelectorAll("button,a,h1,h2,h3,p,label,input,select,span,li,[role=button]")).filter(function(e){return vis(e)&&(e.tagName==="INPUT"||e.tagName==="SELECT"||(e.textContent||"").trim().length>0)}).length;' +
+    'var txt=[].slice.call(document.querySelectorAll("button,a,h1,h2,h3,p,label,input,select,span,li,[role=button],img,svg,video")).filter(function(e){return vis(e)&&(/^(INPUT|SELECT|IMG|svg|VIDEO)$/.test(e.tagName)||(e.textContent||"").trim().length>0)}).length;' +
     'var flat=true,cvs=[].slice.call(document.querySelectorAll("canvas")).filter(vis);if(!cvs.length)flat=true;cvs.forEach(function(cv){try{if(!cv.width||!cv.height){return}var o=document.createElement("canvas");o.width=96;o.height=54;var oc=o.getContext("2d");oc.drawImage(cv,0,0,96,54);var d=oc.getImageData(0,0,96,54).data,seen={},n=0;for(var i=0;i<d.length;i+=4){var k=(d[i]>>4)+","+(d[i+1]>>4)+","+(d[i+2]>>4);if(!seen[k]){seen[k]=1;if(++n>3){flat=false;return}}}}catch(_){flat=false}});' +
     'if(!txt&&flat){var hid=[].slice.call(document.querySelectorAll("body [id]")).filter(function(e){return/^(SECTION|DIV|MAIN|HEADER|NAV|ASIDE|DIALOG)$/.test(e.tagName)&&getComputedStyle(e).display==="none"&&e.children.length}).slice(0,8).map(function(e){return"#"+e.id+(e.className?" (class: "+String(e.className).slice(0,40)+", inline display: "+(e.style.display||"not set")+")":"")});' +
     'add({msg:"BLANK SCREEN: one second after loading the page shows nothing a player can see or tap (no visible text or buttons"+(cvs.length?", and the canvas is one flat colour":"")+"). Hidden screens: "+(hid.join(", ")||"none found")+". Make sure the first screen (title / menu / start) really becomes visible: if it has a class such as hidden whose CSS is display:none (often !important), setting style.display cannot show it; remove the class with classList.remove instead, and use the same method everywhere screens are shown and hidden",blank:true})}}catch(x){}},1000);' +

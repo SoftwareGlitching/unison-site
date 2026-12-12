@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-0800';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-0900';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js?v=20261212-0000"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261212-0600"></script>
+<script src="buildcheck.js?v=20261212-0900"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -3507,7 +3507,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
     return { text, finish };
   }
 }
-const BUILD_SYS_BASE = 'You are a senior software engineer. You write complete, working, production-quality code. Never leave placeholders, TODOs or "rest of the code here". Follow the user\'s request exactly. Projects are written one file at a time against a shared plan, so every file must use exactly the names, methods and relative paths the plan and the other files really have: never invent an import, export, method or element id that does not exist.';
+const BUILD_SYS_BASE = 'You are a senior software engineer. You write complete, working, production-quality code. Never leave placeholders, TODOs or "rest of the code here". Follow the user\'s request exactly. Projects are written one file at a time against a shared plan, so every file must use exactly the names, methods and relative paths the plan and the other files really have: never invent an import, export, method or element id that does not exist. Use the other files\' real names exactly: never guess between alternatives (a.draw || a.render, sim.dir !== undefined ? sim.dir : sim.facing), never add a "compatibility bridge" or shim that renames another file\'s API (fix the file that is wrong instead), and never wrap calls in empty try/catch blocks (catch(e){}) that hide failures: errors must show so they can be fixed.';
 // The JSON object in a model reply, even with thinking, prose, braces or several code blocks around it:
 // a ```json block first, then every balanced {...} (strings respected), the biggest one that parses wins.
 function extractJSON(t){
@@ -3886,7 +3886,13 @@ async function buildProject(c, request, resumeFrom, editBase){
     const queue = writeList.filter(f=> !(files.has(f.path) && String(files.get(f.path)).trim()) && !removed.includes(f.path) && plan.files.some(x=> x.path === f.path));   // never re-create a file an update removed   // continuing: skip what's written
     let doneN = writeList.length - queue.length, failed = null, waiters = [];
     const wake = ()=>{ const w = waiters; waiters = []; w.forEach(r=> r()); };
+    // the entry script (main/app/game, or the one no other file uses) ties everything together, so it is written
+    // last, against the REAL code of every other script; written early it guessed their names (new World() when
+    // world.js had no World), and the project needed a "compatibility bridge" and still drew nothing
+    const jsPlan = plan.files.filter(x=> /\.(m?js|ts)$/i.test(x.path));
+    const isEntry = f=> /\.(m?js|ts)$/i.test(f.path) && jsPlan.length > 2 && (/(^|\/)(main|app|game|index)\.(m?js|ts)$/i.test(f.path) || !jsPlan.some(y=> (y.uses || []).some(u=> u.from === f.path)));
     const ready = f=> (f.uses || []).every(u=> !inPlan.has(u.from) || files.has(u.from)) &&
+      (!isEntry(f) || jsPlan.every(x=> x.path === f.path || isEntry(x) || files.has(x.path))) &&
       (!/\.html?$/i.test(f.path) || plan.files.every(x=> /\.(html?|md)$/i.test(x.path) || files.has(x.path)));
     const stepNote = ()=> note('writing ' + [...inProg].join(' + ') + ' (' + doneN + '/' + writeList.length + ' done)…');
     const lanes = LANES;
@@ -3899,9 +3905,10 @@ async function buildProject(c, request, resumeFrom, editBase){
     const lane = async ()=>{
       for(;;){
         if(failed || myBuild.stop) return;
+        // only files whose dependencies are really written: a file written against guesses is what broke projects.
+        // A lane waits for the other to finish rather than guess (unless nothing is being written: a loop in the plan).
         let i = queue.findIndex(ready);
-        if(i < 0) i = queue.findIndex(soft);
-        if(i < 0){ if(!queue.length) return; i = 0; }
+        if(i < 0){ if(!queue.length) return; if(inProg.size){ await new Promise(r=> waiters.push(r)); continue; } i = queue.findIndex(soft); if(i < 0) i = 0; }
         const f = queue.splice(i, 1)[0]; inProg.add(f.path); stepNote();
         try{ await writeOne(f); doneN++; }
         catch(e){ failed = failed || e; }

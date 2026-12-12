@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-1650';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-1840';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-1650"></script>
+<script src="buildcheck.js?v=20261211-1840"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -2227,12 +2227,17 @@ async function stream(c, depth){
     if(shownLen > acc.length) shownLen = acc.length;
     shownLen += Math.max(2, Math.ceil((acc.length - shownLen) * 0.16));
     if(shownLen > acc.length) shownLen = acc.length;
-    if(ts - lastPaint >= Math.min(150 + shownLen / 25, 700) || !mc.querySelector('.caret')){
+    // a code fence opening or closing in the new words: format now, so text never lands in the wrong place
+    const fenceInTail = /(^|\n)[ \t]*(```|~~~)/.test(acc.slice(Math.max(0, mdLen - 1), shownLen));
+    if(fenceInTail || ts - lastPaint >= Math.min(150 + shownLen / 25, 700) || !mc.querySelector('.caret')){
       lastPaint = ts; mdLen = shownLen; tailNode = null;
       mc.innerHTML = md(acc.slice(0, mdLen)) + '<span class="caret"></span>'; liveCode(mc);
     }else if(shownLen > mdLen){
-      const inCode = (acc.slice(0, mdLen).match(/```/g) || []).length % 2 === 1;
-      const host = inCode ? ([...mc.querySelectorAll('pre code')].pop() || mc) : mc;
+      // open code block = an odd number of fence LINES (the way the formatter counts them; ``` inside a line
+      // doesn't count). Counting every ``` used to send new text into an old, closed block where nobody saw it.
+      const fences = (acc.slice(0, mdLen).match(/(^|\n)[ \t]*(```|~~~)/g) || []).length;
+      const inCode = fences % 2 === 1 && !!mc.querySelector('pre code');
+      const host = inCode ? [...mc.querySelectorAll('pre code')].pop() : mc;
       if(!tailNode || tailNode.parentNode !== host){ tailNode = document.createTextNode(''); const car = mc.querySelector('.caret');
         if(host === mc && car) mc.insertBefore(tailNode, car); else host.appendChild(tailNode); }
       tailNode.data = acc.slice(mdLen, shownLen);

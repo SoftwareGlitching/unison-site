@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-1500';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-1600';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -3609,7 +3609,7 @@ async function buildProject(c, request, resumeFrom, editBase){
       nl[0] = sh; lineCount.set(p, nl);
       box.querySelector('.lfh').textContent = '✎ writing ' + p + ' · ' + nl[1] + ' lines';
       const code = box.querySelector('code'), tail = t.length > 3000 ? t.slice(-3000) : t;
-      if(code.dataset.len !== String(tail.length)){ code.dataset.len = String(tail.length);
+      if(code.dataset.len !== String(sh)){ code.dataset.len = String(sh);   // by how much is shown (the 3000-character tail stops changing length)
         if(window.unisonHL) code.innerHTML = unisonHL(tail, p.split('.').pop()); else code.textContent = tail; }
       const pre = box.querySelector('pre'); pre.scrollTop = pre.scrollHeight; }
     el.querySelector('.buildnote').textContent = '⚙ ' + (msg.note || 'working…');

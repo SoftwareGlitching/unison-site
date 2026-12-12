@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-1000';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261212-1100';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -3652,6 +3652,30 @@ async function buildProject(c, request, resumeFrom, editBase){
     }
     return out;
   };
+  // Several files in ONE streamed reply (what a chat reply does, and what works best on cloud models): each file is
+  // written after the ones before it, at the model's own reasoning level, carrying on by itself through cut-offs.
+  // Returns path -> file text for every block it could match to one of the paths asked for.
+  const streamFiles = async (ask, paths, what)=>{
+    const want = p=> paths.find(q=> q === p || q.endsWith('/' + p) || p.endsWith('/' + q));
+    const liveAll = (t)=>{ const bl = [...t.matchAll(/```[^\n]*\n([\s\S]*?)(?:\n```|$)/g)]; const last = bl.length ? bl[bl.length - 1][1] : '';
+      const f = want(claimedPath(last)) || paths[Math.min(Math.max(bl.length - 1, 0), paths.length - 1)];
+      live.clear(); if(f) live.set(f, last); showBuild(); };
+    let r = await callModel(ask, maxTok, note, liveAll, 'default'), text = r.text;
+    for(let k = 0; k < 14 && r.finish === 'length' && !myBuild.stop; k++){
+      note(what + ': part ' + (k + 2) + '…');
+      const before = text, open = (before.match(/(^|\n)[ \t]*```/g) || []).length % 2 === 1;
+      r = await callModel([...ask, { role:'assistant', content: before }, { role:'user', content:'You were cut off. Continue exactly where you stopped (mid-file if needed), with no repetition and no commentary.' }], maxTok, note, t=> liveAll(before + t), 'default');
+      let more = r.text; if(open) more = more.replace(/^\s*```[\w+#.-]*[ \t]*\n/, '');
+      text = before + more;
+    }
+    live.clear();
+    const out = new Map(), loose = [];
+    const blocks = [...text.matchAll(/```[^\n]*\n([\s\S]*?)(\n```|$)/g)].filter(m=> m[2] || r.finish !== 'length').map(m=> m[1]);
+    for(const b of blocks){ const f = want(claimedPath(b)); if(f && !out.has(f)) out.set(f, stripFence('```\n' + b + '\n```', f)); else if(!f) loose.push(b); }
+    for(const b of loose){ const f = paths.find(x=> !out.has(x) && looksRight(x, b) && !wrongFile(x, b, paths)); if(f) out.set(f, stripFence('```\n' + b + '\n```', f)); }
+    for(const [f, b] of [...out]) if(!String(b).trim() || !looksRight(f, b)) out.delete(f);
+    return out;
+  };
   // the real API of files already written ("API cards"): the names, classes and methods other files may use
   const apiCards = (paths, budget)=>{
     const out = [];
@@ -3869,7 +3893,27 @@ async function buildProject(c, request, resumeFrom, editBase){
       for(const t of targets) if(t.isNew){ plan.files.push({ path:t.path, purpose:t.what, exports:[], uses:[], ids:[] }); order.push(t.path); }
       header = '**' + name + '** updated' + (why ? ': ' + why : '') + '\n';
       renderBuilt(); paintBuild();
-      const tq = targets.slice(), busyE = new Set(); let errE = null;
+      // all the files to change in one streamed reply first (the model sees the whole project once and writes each
+      // changed file after the ones before it); a file it misses or shortens is redone on its own below
+      let tq = targets.slice();
+      if(LANES === 2 && targets.length){
+        note('updating ' + targets.length + ' file' + (targets.length === 1 ? '' : 's') + ' in one go…');
+        const ask = [{ role:'system', content: BUILD_SYS }, { role:'user', content:
+          'This is the user\'s project "' + name + '" as it is now:' + listing + '\n\nThe user asked: "' + request + '"' + (webCtx ? webCtx.slice(0, 7000) : '') + (why ? '\nThe cause and the fix: ' + why : '') +
+          '\n\nChange these files, and only these:\n' + targets.map(t=> '- ' + t.path + (t.isNew ? ' (NEW FILE)' : '') + ': ' + t.what).join('\n') + '\n\n' + jsRule +
+          '\n\nWrite out each of these files COMPLETE with its change made, in the order listed, each in its own fenced code block whose FIRST line is a comment with its path (// js/main.js, /* style.css */, <!-- index.html -->). ' +
+          'Keep everything else in each file working exactly as it does now. Write every line: never "...", "rest unchanged" or other placeholders, because each block replaces its file exactly as written. Use the real names, ids, classes and paths from the other files. No commentary between the files.' }];
+        let got = new Map(); try{ got = await streamFiles(ask, targets.map(t=> t.path), 'updating files'); }catch(e){ if(/stopped/.test(e.message)) throw e; }
+        for(const t of targets){ const body = got.get(t.path); if(!body) continue; const curT = files.get(t.path) || '';
+          const cut = !t.isNew && curT.length > 400 && (body.length < curT.length * 0.6 ||
+            /(\.\.\.|…)\s*(rest|remaining|existing|other|previous|same|unchanged|keep)|(rest|remainder) of (the )?(code|file|functions?)|(existing|previous|original|other) (code|functions?|methods?) (here|unchanged|stays?|remains?)|\(unchanged\)|unchanged from before/i.test(body));
+          if(cut || wrongFile(t.path, body, [...files.keys()])) continue;
+          if(body !== curT){ files.set(t.path, body); if(showOnly) showOnly.add(t.path); }
+          tq = tq.filter(x=> x !== t); }
+        renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
+        if(tq.length) note('updated ' + (targets.length - tq.length) + ' of ' + targets.length + ' in one go, redoing ' + tq.map(t=> t.path).join(', ') + ' on its own…');
+      }
+      const busyE = new Set(); let errE = null;
       const laneE = async ()=>{ while(tq.length && !errE && !myBuild.stop){ const t = tq.shift(); busyE.add(t.path); note('updating ' + [...busyE].join(' + ') + '…');
         try{ await one(t); }catch(e){ errE = errE || e; } finally{ busyE.delete(t.path); } } };
       await Promise.all(Array.from({ length: LANES }, laneE));

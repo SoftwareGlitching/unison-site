@@ -427,7 +427,15 @@ function probeScript(tag, texts, mode, ms){
     'setTimeout(function(){try{var bs=[].slice.call(document.querySelectorAll("button,[role=button]"));var pick=bs.filter(function(b){return/start|play|begin|new game|go\\b/i.test(b.textContent)});(pick.length?pick:bs.slice(0,1)).slice(0,2).forEach(function(b){b.click()});' +
     'var cv=document.querySelector("canvas");if(cv){var r=cv.getBoundingClientRect();["pointerdown","mousedown","pointerup","mouseup","click"].forEach(function(t){cv.dispatchEvent(new MouseEvent(t,{bubbles:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}))})}' +
     'key("ArrowRight","ArrowRight");key(" ","Space");key("Enter","Enter");key("w","KeyW");key("ArrowUp","ArrowUp")}catch(x){add({msg:String(x&&x.message||x),stack:String(x&&x.stack||"")})}},1200);' +
-    'setTimeout(function(){parent.postMessage({ub:T,errs:E},"*")},' + Math.max(1500, (ms || 4000) - 800) + ');' : '') +
+    // phone play: a thumb dragging a joystick in the lower left, taps in the lower right, then every button once
+    'function tch(type,x,y,tg){var t=tg||document.elementFromPoint(x,y)||document.body;try{var T=new Touch({identifier:7,target:t,clientX:x,clientY:y,pageX:x,pageY:y});t.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==="touchend"?[]:[T],targetTouches:type==="touchend"?[]:[T],changedTouches:[T]}))}catch(_){}' +
+    'try{t.dispatchEvent(new PointerEvent(type==="touchstart"?"pointerdown":type==="touchmove"?"pointermove":"pointerup",{bubbles:true,cancelable:true,clientX:x,clientY:y,pointerId:7,pointerType:"touch",isPrimary:true}))}catch(_){}}' +
+    'setTimeout(function(){try{var W=innerWidth,H=innerHeight,x0=W*0.18,y0=H*0.8,tg=document.elementFromPoint(x0,y0);tch("touchstart",x0,y0,tg);' +
+    '[1,2,3,4,5,6].forEach(function(i){setTimeout(function(){tch("touchmove",x0+i*8,y0-i*6,tg)},i*60)});setTimeout(function(){tch("touchend",x0+48,y0-36,tg)},450);' +
+    'setTimeout(function(){tch("touchstart",W*0.85,H*0.82);setTimeout(function(){tch("touchend",W*0.85,H*0.82)},80)},550);' +
+    'setTimeout(function(){var bs=[].slice.call(document.querySelectorAll("button,[role=button]")).filter(function(b){var r=b.getBoundingClientRect();return r.width>0&&r.height>0&&!/quit|reset|delete|restart|new (game|life)|play again|clear/i.test(b.textContent)}).slice(0,10);' +
+    'bs.forEach(function(b,i){setTimeout(function(){try{b.click()}catch(x){add({msg:String(x&&x.message||x),stack:String(x&&x.stack||"")})}},i*90)})},700)}catch(x){add({msg:String(x&&x.message||x),stack:String(x&&x.stack||"")})}},1700);' +
+    'setTimeout(function(){parent.postMessage({ub:T,errs:E},"*")},' + Math.max(3600, (ms || 4000) - 800) + ');' : '') +
     '})();<\/script>';
 }
 function inject(html, extra){ return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + extra) : extra + html; }

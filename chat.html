@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261211-2140';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261211-2320';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -25,7 +25,7 @@ location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.has
 <script src="vendor/md.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/icons.js"></script>
-<script src="buildcheck.js?v=20261211-2140"></script>
+<script src="buildcheck.js?v=20261211-2320"></script>
 <style>
 :root{
   --bg:#020503; --bg2:#040a06; --panel:#06100a; --raise:#0a170e;
@@ -1008,7 +1008,7 @@ const isMainLocal = n => /dolphin-mistral/i.test(n);
 const OWNER_EXTRAS = [
   // Trusted only: open weights recorded in models/TRUSTED.md. (Closed / unverified hosts are off by policy.)
   // Owner rule: abliterated or no-refusal (uncensored) models only, plus top picks for coding or pentesting.
-  ['base', 'UNISON base · what members get (NVIDIA Nemotron 3.5 Super VL, free · reads photos)'],
+  ['base', 'UNISON base · what members get (Meta Muse Ember 1.1, free · photos go to Nemotron 3.5 Super VL)'],
   ['race:abl', '⚡ Fastest Uncensored — Auto-Race (trusted open-weight brains)'],
   ['orca:orca/orcacyber-flash-1.0', '★ best coding · 🛡 pentest · DeepSeek V4.1 Flash Abliterated · 748B · text + vision · OrcaRouter (paid)'],
   ['orca:orca/orcacyber-qwen3.8-flash-next', '★ coding · 🛡 pentest · Qwen3.8 Flash Next Abliterated · 177B MoE · text + vision · OrcaRouter (paid)'],
@@ -1372,7 +1372,9 @@ function projectAt(c, idx){
   c.messages.slice(0, idx + 1).forEach(m=>{
     if(m.role !== 'assistant' || m.err || m.building) return;
     if(m.assetKey && ASSET_CACHE.has(m.assetKey)) for(const [p, t] of Object.entries(ASSET_CACHE.get(m.assetKey))) files.set(p, t);
-    if(m.builtFiles){ for(const [p, t] of Object.entries(m.builtFiles)) files.set(p, t); return; }
+    if(m.builtFiles){   // the whole project as of this build or update: files it removed must not come back
+      for(const p of [...files.keys()]) if(!isBin(p, files.get(p))) files.delete(p);
+      for(const [p, t] of Object.entries(m.builtFiles)) files.set(p, t); return; }
     for(const [p, t] of filesFromText(m.content)) files.set(p, t);
   });
   return files;
@@ -3471,6 +3473,19 @@ async function buildProject(c, request, resumeFrom, editBase){
       : 'JavaScript is classic scripts: no import or export. Share code only through the global names listed in the contract.';
     // shared by updates and new builds: rewrite one file completely, and the review that checks the request is done
     let why = '';
+    // An update changes the files that exist. It never stacks "fixes.css" / "mobile-patch.js" style files on top
+    // (each one overrides the last and the project breaks); patch files already there get merged back and removed.
+    const PATCHY = /(^|[\/_.-])(fix|fixes|patch|patches|hotfix|override|overrides|tweak|tweaks|v\d+|new|updated|landscape|orientation|mobile-?fix(es)?)([_.-]|\.[a-z]+$)/i;   // for NEW files
+    const PATCH_FILE = /(^|[\/_.-])(fix|fixes|patch|patches|hotfix|overrides?|mobile-?fix(es)?)([_.-]|\.[a-z]+$)/i;        // existing files that are clearly patches
+    const wantsNewFile = /\b(new|separate|another|extra)\s+(file|module|page|screen|level|scene)|\b(add|create|make)\s+(a|an)\s+[\w\s-]{0,24}(page|module|file|level|scene)\b/i.test(request);
+    const removeFile = (p)=>{ if(!files.has(p)) return; files.delete(p); plan.files = plan.files.filter(f=> f.path !== p);
+      const base = p.split('/').pop().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      for(const [hp, ht] of files) if(/\.html?$/i.test(hp)){
+        const h = ht.replace(new RegExp('[ \\t]*<script\\b[^>]*\\bsrc=["\'][^"\']*' + base + '["\'][^>]*>\\s*<\\/script>[ \\t]*\\n?', 'gi'), '')
+                    .replace(new RegExp('[ \\t]*<link\\b[^>]*\\bhref=["\'][^"\']*' + base + '["\'][^>]*>[ \\t]*\\n?', 'gi'), '');
+        if(h !== ht){ files.set(hp, h); if(showOnly) showOnly.add(hp); } }
+      removed.push(p); };
+    const removed = [];
     const fixPath = p=>{ p = cleanPath(p || ''); if(files.has(p)) return p; const hit = [...files.keys()].filter(q=> q.split('/').pop() === p.split('/').pop()); return hit.length === 1 ? hit[0] : p; };
     const one = async (t, extra)=>{
       let ctx = '', budget = BIG ? 200000 : 50000;
@@ -3497,7 +3512,7 @@ async function buildProject(c, request, resumeFrom, editBase){
     const review = async ()=>{
       // 1c) did it really do what was asked? A reviewer pass follows the code from load to the main loop; anything
       //     missing or never called gets one more targeted round, so "add obstacles" means obstacles you can see.
-      for(let rr = 0; rr < 2; rr++){
+      for(let rr = 0; rr < (BIG ? 3 : 2); rr++){
         note('checking that it does what you asked…');
         let view = '', vb = BIG ? 300000 : 60000;   // the reviewer sees the whole project (it once judged from the CSS alone)
         for(const [p, t] of [...files].sort((a, b)=> (showOnly ? showOnly.has(b[0]) - showOnly.has(a[0]) : 0))){ if(/\.md$/i.test(p)) continue;
@@ -3521,7 +3536,7 @@ async function buildProject(c, request, resumeFrom, editBase){
         if(v.done !== false) break;
         reviewed = String(v.missing || 'not everything you asked for').slice(0, 300);
         const more = [...(Array.isArray(v.change) ? v.change : []).map(t=> ({ path: fixPath(t.path), what: String(t.what || '') })),
-                      ...(Array.isArray(v.add) ? v.add : []).map(t=> ({ path: cleanPath(t.path || ''), what: 'a new file: ' + String(t.purpose || ''), isNew: true }))]
+                      ...(Array.isArray(v.add) ? v.add : []).map(t=> ({ path: cleanPath(t.path || ''), what: 'a new file: ' + String(t.purpose || ''), isNew: true })).filter(t=> !editBase || (!PATCHY.test(t.path) && wantsNewFile))]
           .filter((t, i, a)=> t.path && (t.isNew ? !files.has(t.path) : files.has(t.path)) && a.findIndex(x=> x.path === t.path) === i).slice(0, 6);
         if(!more.length) break;
         for(const t of more) if(t.isNew){ plan.files.push({ path:t.path, purpose:t.what, exports:[], uses:[], ids:[] }); order.push(t.path); }
@@ -3547,11 +3562,31 @@ async function buildProject(c, request, resumeFrom, editBase){
         'for example: a class a script adds or toggles that no CSS rule styles, an id or selector that does not match the HTML, an event listener on the wrong element, code that runs before the elements exist, or a script the page never loads. ' +
         'For a new feature, follow the code from page load through start, the input handlers and the main loop, and list EVERY file that must change for it to really work end to end ' +
         '(for example in a game: create the objects, update them every frame, draw them, check collisions, count the score, show it, reset on restart). A feature that is written but never called does nothing. ' +
-        'Reply with ONLY a JSON object, no other text:\n{"summary":"one or two sentences: the cause and the fix","change":[{"path":"existing/file.ext","what":"exactly what to change in it"}],"add":[{"path":"new/file.ext","purpose":"what it contains"}]}' }], 8000, note, null, 'medium');
+        'EDIT THE EXISTING FILES: put every change inside the file where that code already lives (the CSS rule in the stylesheet that has it, the function in the script that has it). ' +
+        'Do NOT add files like "fixes.css", "mobile.js", "patch.js" or "orientation.css" that override other files: stacked patch files are what keeps breaking this project. ' +
+        'Add a new file only for a genuinely new part that has no home yet' + (wantsNewFile ? '' : ' (this request should not need one)') + '. ' +
+        ([...files.keys()].some(p=> PATCH_FILE.test(p)) ? 'The project already has patch-style files (' + [...files.keys()].filter(p=> PATCH_FILE.test(p)).join(', ') + '): merge what they do into the main files they patch and list them in "remove". ' : '') +
+        'Reply with ONLY a JSON object, no other text:\n{"summary":"one or two sentences: the cause and the fix","change":[{"path":"existing/file.ext","what":"exactly what to change in it"}],"add":[{"path":"new/file.ext","purpose":"what it contains"}],"remove":["files to delete after their content is merged elsewhere"]}' }], 8000, note, null, 'medium');
       const pj = extractJSON(pr.text) || {};
-      let targets = [...(Array.isArray(pj.change) ? pj.change : []).map(t=> ({ path: fixPath(t.path), what: String(t.what || '') })),
-                     ...(Array.isArray(pj.add) ? pj.add : []).map(t=> ({ path: cleanPath(t.path || ''), what: 'a new file: ' + String(t.purpose || ''), isNew: true }))]
-        .filter((t, i, a)=> t.path && (t.isNew ? !files.has(t.path) : files.has(t.path)) && a.findIndex(x=> x.path === t.path) === i);
+      // new files only when there's a real reason; a patch-style new file is turned into a change of the file it would patch
+      const adds = (Array.isArray(pj.add) ? pj.add : []).map(t=> ({ path: cleanPath(t.path || ''), what: 'a new file: ' + String(t.purpose || ''), isNew: true }));
+      const keptAdds = [], foldInto = [];
+      for(const a of adds){
+        if(!a.path || files.has(a.path)) continue;
+        if(PATCHY.test(a.path) || (!wantsNewFile && keptAdds.length >= 1) || keptAdds.length >= 2){
+          const ext = a.path.split('.').pop().toLowerCase(), same = [...files.keys()].filter(p=> p.split('.').pop().toLowerCase() === ext && !PATCHY.test(p));
+          const home = same.sort((x, y)=> files.get(y).length - files.get(x).length)[0];
+          if(home) foldInto.push({ path: home, what: 'put this INSIDE this existing file (do not create ' + a.path + '): ' + a.what.replace(/^a new file: /, '') });
+        }else keptAdds.push(a);
+      }
+      const toRemove = (Array.isArray(pj.remove) ? pj.remove : []).map(fixPath).filter(p=> files.has(p) && PATCH_FILE.test(p) && !/\.html?$/i.test(p));
+      let targets = [...(Array.isArray(pj.change) ? pj.change : []).map(t=> ({ path: fixPath(t.path), what: String(t.what || '') })), ...foldInto, ...keptAdds]
+        .filter(t=> t.path && (t.isNew ? !files.has(t.path) : files.has(t.path)) && !toRemove.includes(t.path));
+      targets = targets.filter((t, i, a)=> { const j = a.findIndex(x=> x.path === t.path); if(j !== i){ a[j].what += '\nALSO: ' + t.what; return false; } return true; });
+      // the files a removed patch file was patching get its content to merge
+      for(const r of [...toRemove]){ const ext = r.split('.').pop().toLowerCase(), home = [...files.keys()].filter(p=> p.split('.').pop().toLowerCase() === ext && !PATCH_FILE.test(p) && p !== r).sort((x, y)=> files.get(y).length - files.get(x).length)[0];
+        if(!home){ toRemove.splice(toRemove.indexOf(r), 1); continue; } const t = targets.find(x=> x.path === home), merge = '\nMERGE IN everything ' + r + ' does (it is being deleted), so nothing is lost:\n```\n' + files.get(r).slice(0, 20000) + '\n```';
+        if(t) t.what += merge; else targets.push({ path: home, what: 'merge another file into this one.' + merge }); }
       if(!targets.length) targets = [...files.keys()].filter(p=> /\.(m?js|css|html?)$/i.test(p)).slice(0, 4)
         .map(p=> ({ path:p, what:'make the change the user asked for if it involves this file; if it does not, return the file exactly as it is' }));
       targets = targets.slice(0, OWNER ? 12 : 8);
@@ -3565,13 +3600,15 @@ async function buildProject(c, request, resumeFrom, editBase){
       await Promise.all(Array.from({ length: LANES }, laneE));
       if(errE) throw errE;
       if(myBuild.stop) throw new Error('stopped');
+      for(const r of toRemove) removeFile(r);
+      if(removed.length) header += '\nRemoved (merged into the main files): ' + removed.map(p=> '`' + p + '`').join(', ') + '\n';
       await review();
     }
     // 2) write every file, dependencies first, each against the contract and the real APIs of what's already written
     //    Two files at a time once their dependencies are written (one on your own GPU), so a project builds
     //    about twice as fast; a page waits for its scripts, because it needs the element ids they use.
     const inPlan = new Set(plan.files.map(f=> f.path)), inProg = new Set();
-    const queue = writeList.filter(f=> !(files.has(f.path) && String(files.get(f.path)).trim()));   // continuing: skip what's written
+    const queue = writeList.filter(f=> !(files.has(f.path) && String(files.get(f.path)).trim()) && !removed.includes(f.path) && plan.files.some(x=> x.path === f.path));   // never re-create a file an update removed   // continuing: skip what's written
     let doneN = writeList.length - queue.length, failed = null, waiters = [];
     const wake = ()=>{ const w = waiters; waiters = []; w.forEach(r=> r()); };
     const ready = f=> (f.uses || []).every(u=> !inPlan.has(u.from) || files.has(u.from)) &&
@@ -3720,7 +3757,7 @@ async function buildProject(c, request, resumeFrom, editBase){
       }
       report = chk.ok
         ? '\n**Checked:** every import, export, script tag, element id and JSON file lines up' + (fixed.length ? ' (' + fixed.length + ' path/script fix' + (fixed.length === 1 ? '' : 'es') + ' made automatically)' : '') + '.' +
-          (ranIt ? ' It was also opened and played for a few seconds (start, Space, Enter, arrow keys) with no errors.' : '')
+          (ranIt ? ' It was also opened and played for a few seconds (start, a thumb on the joystick area, taps, every button, keys) with no errors.' : '')
         : '\n**Check found problems it couldn\'t fix:**\n' + chk.issues.slice(0, 12).map(x=> '- `' + x.path + '`: ' + x.problems.slice(0, 3).join('; ')).join('\n') + '\n\nSay "fix the check problems" and I\'ll go through them.';
     }
     if(newAssets && assetInfo.length){

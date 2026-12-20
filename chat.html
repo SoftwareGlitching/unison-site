@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261220-0300';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261220-0400';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -2784,7 +2784,7 @@ async function connectCloud(showToast){
       const j = r.ok ? await r.json() : {};
       // every abliterated / uncensored model on your Featherless plan (looked up live, refreshed every 6 hours)
       models = models.concat((j.feather_text || []).map(m=> ({ name:'feather:' + m.name, size:0,
-        price:'Featherless' + (m.ctx ? ' · ' + Math.round(Math.min(m.ctx, 32768) / 1024) + 'K' : '') + (m.units ? ' · ' + m.units + ' of 4 units' : '') })).filter(m=> !models.some(x=> x.name === m.name)));
+        price:'Featherless' + (m.smart ? ' · ★ smart' : '') + (m.ctx ? ' · ' + Math.round(Math.min(m.ctx, 32768) / 1024) + 'K' : '') + (m.units ? ' · ' + m.units + ' of 4 units' : '') })).filter(m=> !models.some(x=> x.name === m.name)));
       if(SITE_CFG.unverified){ HORDE_IMAGE = j.horde_image || [];
         models = models.concat((j.horde_text || []).filter(m=> KEEP_RX.test(m.name)).map(m=> ({ name:'horde:' + m.name, size:0, price:'AI Horde · ' + m.workers + ' worker' + (m.workers===1?'':'s') }))); }
     }catch(e){}

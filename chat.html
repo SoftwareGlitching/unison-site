@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261220-0100';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261220-0200';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -3463,7 +3463,9 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
   if(!kag && !(isCloud() && LICENSE && LICENSE.key)) throw new Error('The project builder needs UNISON Cloud (or your own GPU session).');
   const url = kag ? kag.u + '/v1/chat/completions' : SITE_CFG.cloud.replace(/\/+$/, '') + '/chat';
   const body = kag ? { model:'unison', messages, stream:true, temperature:0.2, max_tokens:maxTokens, chat_template_kwargs:{ enable_thinking:false } }
-                   : { messages, temperature:0.2, max_tokens: OWNER && /^feather:/.test(settings.orModel || '') ? Math.min(maxTokens, 8000) : maxTokens, ...(effort === 'default' ? {} : { reasoning_effort: effort || 'low' }), ...(OWNER && settings.orModel && settings.orModel !== 'base' ? { model:settings.orModel } : {}) };
+                   // Featherless's Chat plan is for a person chatting, not automated traffic (its terms), and the builder
+                   // fires many requests on its own, two at a time: builds with a Featherless model pick use base instead
+                   : { messages, temperature:0.2, max_tokens:maxTokens, ...(effort === 'default' ? {} : { reasoning_effort: effort || 'low' }), ...(OWNER && settings.orModel && settings.orModel !== 'base' && !/^feather:/.test(settings.orModel) ? { model:settings.orModel } : {}) };
   const headers = { 'Content-Type':'application/json', Authorization:'Bearer ' + (kag ? kag.k : LICENSE.key) };
   let stalls = 0;
   for(let wait = 0; ; wait++){

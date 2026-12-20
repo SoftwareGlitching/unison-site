@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261220-0400';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261220-1400';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -2307,6 +2307,20 @@ async function regenerate(idx){
 }
 
 /* depth guards the dead-model auto-retry: at most 3 attempts total. */
+// Your Kaggle GPU models hold 32K tokens for the question and the answer together. Ask for an answer that fits in
+// what's left: asking for 32K on top of a long chat left room for only a few words ("<!DOCTYPE html><html lang=", then stop).
+function kagRoom(msgs, ctx){
+  const chars = JSON.stringify(msgs || []).length, est = Math.ceil(chars / 2.7);   // code is ~2.7 characters a token
+  return Math.max(1024, Math.min(16000, (ctx || 32768) - est - 512));
+}
+// Qwen 3.x thinks out loud unless told not to; the flag alone doesn't always stop the abliterated builds, so the
+// last message also carries Qwen's own /no_think switch (otherwise it spends the whole answer thinking).
+function kagMsgs(msgs, id){
+  if(!/qwen/i.test(String(id || '')) || !msgs || !msgs.length) return msgs;
+  const out = msgs.slice(), i = out.map(m=> m.role).lastIndexOf('user');
+  if(i >= 0 && typeof out[i].content === 'string' && !/\/no_think/.test(out[i].content)) out[i] = { ...out[i], content: out[i].content + '\n\n/no_think' };
+  return out;
+}
 async function stream(c, depth){
   setBusy(true, c.id);
   let model = activeModel();
@@ -2356,7 +2370,7 @@ async function stream(c, depth){
   // a short "earlier in this chat" summary.
   // Featherless's chat plan holds 32K tokens in all: about 15K of history + the reply has to fit inside it
   const fea = OWNER && /^feather:/.test(settings.orModel || '');
-  const histBudget = kag || fea ? 60000 : 160000;
+  const histBudget = kag ? 36000 : fea ? 60000 : 160000;   // your GPU holds 32K tokens for question AND answer
   const squeeze = t=> String(t || '').replace(/```[^\n]*\n([\s\S]*?)```/g, (all, code)=>{
     const first = (code.split('\n')[0] || '').replace(/^\s*(\/\/|#|<!--|\/\*|--)\s*/, '').replace(/\s*(-->|\*\/)\s*$/, '').slice(0, 80);
     const n = code.split('\n').length; return n > 25 ? '[file' + (first ? ': ' + first : '') + ', ' + n + ' lines, written earlier]' : all; });
@@ -2395,7 +2409,7 @@ async function stream(c, depth){
   const textOnlyMsgs = ()=> msgs.map(m=> Array.isArray(m.content) ? { role:m.role, content: m.content.map(p=> p.type === 'text'? p.text : '[photo]').join(' ') } : m);
   const url  = kag? kag.u + '/v1/chat/completions' : lanM? lanM[0] + '/v1/chat/completions' : relay? SITE_CFG.cloud.replace(/\/+$/,'') + '/chat' : cloud? OR_BASE + '/chat/completions' : baseURL() + '/api/chat';
   const body = kag
-    ? { model:'unison', messages:textOnlyMsgs(), stream:true, temperature:Number(settings.temp), max_tokens:32000, chat_template_kwargs:{ enable_thinking:false } }
+    ? { model:'unison', messages:kagMsgs(textOnlyMsgs(), kagId), stream:true, temperature:Number(settings.temp), max_tokens:kagRoom(textOnlyMsgs()), chat_template_kwargs:{ enable_thinking:false } }
     : lanM
     ? { model: lanM[1], messages:msgs, stream:true, temperature:Number(settings.temp) }
     : relay
@@ -3466,7 +3480,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
   const kag = kagId ? selfHosts()[kagId] : null;
   if(!kag && !(isCloud() && LICENSE && LICENSE.key)) throw new Error('The project builder needs UNISON Cloud (or your own GPU session).');
   const url = kag ? kag.u + '/v1/chat/completions' : SITE_CFG.cloud.replace(/\/+$/, '') + '/chat';
-  const body = kag ? { model:'unison', messages, stream:true, temperature:0.2, max_tokens:maxTokens, chat_template_kwargs:{ enable_thinking:false } }
+  const body = kag ? { model:'unison', messages:kagMsgs(messages, kagId), stream:true, temperature:0.2, max_tokens:Math.min(maxTokens, kagRoom(messages)), chat_template_kwargs:{ enable_thinking:false } }
                    // Featherless's Chat plan is for a person chatting, not automated traffic (its terms), and the builder
                    // fires many requests on its own, two at a time: builds with a Featherless model pick use base instead
                    : { messages, temperature:0.2, max_tokens:maxTokens, ...(effort === 'default' ? {} : { reasoning_effort: effort || 'low' }), ...(OWNER && settings.orModel && settings.orModel !== 'base' && !/^feather:/.test(settings.orModel) ? { model:settings.orModel } : {}) };

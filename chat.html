@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261220-1400';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261220-1415';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -2526,7 +2526,10 @@ async function stream(c, depth){
       if(d) acc += d;
       const dl = j.choices?.[0]?.delta || {};
       const r = dl.reasoning_content || dl.reasoning;
-      if(r) think += r;
+      // your GPU's abliterated Qwen sometimes opens a "<think>" in the MIDDLE of its answer; the server then files
+      // the rest of the answer (the code) as hidden thinking and the reply looks cut off after one sentence. Once an
+      // answer has started, anything more from your own GPU belongs to the answer.
+      if(r){ if(kag && acc) acc += r; else think += r; }
       if(dl.thinking) thinking = true;   // members: the model is thinking (its text is hidden)
       const fr = j.choices?.[0]?.finish_reason;
       if(fr) finish = fr;
@@ -3516,7 +3519,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
       for(const ln of lines){
         const t = ln.trim(); if(!t.startsWith('data:')) continue; const d = t.slice(5).trim(); if(d === '[DONE]') continue;
         try{ const j = JSON.parse(d); const ch = j.choices && j.choices[0]; if(!ch) continue;
-          if(ch.delta){ text += ch.delta.content || ''; think += ch.delta.reasoning_content || ch.delta.reasoning || '';
+          if(ch.delta){ text += ch.delta.content || ''; const rz = ch.delta.reasoning_content || ch.delta.reasoning || ''; if(kag && gotText) text += rz; else think += rz;
             if(ch.delta.thinking || ch.delta.reasoning || ch.delta.reasoning_content) thinkN++; if(ch.delta.content) gotText = true;
             if(onText && ch.delta.content && onText(text) === 'abort') cut = true; }   // onText only stores the text: the screen draws it on its own
           if(ch.finish_reason) finish = ch.finish_reason;

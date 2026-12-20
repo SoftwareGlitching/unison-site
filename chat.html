@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261212-1700';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261220-0100';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -2354,7 +2354,9 @@ async function stream(c, depth){
   // Long code in older replies is shortened to "[file: name, N lines]" before anything is dropped, the reply right
   // before your newest message is always kept (so "continue" works), and anything still too old to fit is kept as
   // a short "earlier in this chat" summary.
-  const histBudget = kag ? 60000 : 160000;
+  // Featherless's chat plan holds 32K tokens in all: about 15K of history + the reply has to fit inside it
+  const fea = OWNER && /^feather:/.test(settings.orModel || '');
+  const histBudget = kag || fea ? 60000 : 160000;
   const squeeze = t=> String(t || '').replace(/```[^\n]*\n([\s\S]*?)```/g, (all, code)=>{
     const first = (code.split('\n')[0] || '').replace(/^\s*(\/\/|#|<!--|\/\*|--)\s*/, '').replace(/\s*(-->|\*\/)\s*$/, '').slice(0, 80);
     const n = code.split('\n').length; return n > 25 ? '[file' + (first ? ': ' + first : '') + ', ' + n + ' lines, written earlier]' : all; });
@@ -2397,7 +2399,7 @@ async function stream(c, depth){
     : lanM
     ? { model: lanM[1], messages:msgs, stream:true, temperature:Number(settings.temp) }
     : relay
-    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: 32000, ...(quickAsk(lastU) ? { reasoning_effort:'low' } : {}), ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
+    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: fea ? 8000 : 32000, ...(quickAsk(lastU) ? { reasoning_effort:'low' } : {}), ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
     : cloud
     ? { model, messages:msgs, stream:true, temperature:Number(settings.temp), usage:{include:true} }
     : { model, messages:msgs, stream:true, options:{ temperature:Number(settings.temp) } };
@@ -3461,7 +3463,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
   if(!kag && !(isCloud() && LICENSE && LICENSE.key)) throw new Error('The project builder needs UNISON Cloud (or your own GPU session).');
   const url = kag ? kag.u + '/v1/chat/completions' : SITE_CFG.cloud.replace(/\/+$/, '') + '/chat';
   const body = kag ? { model:'unison', messages, stream:true, temperature:0.2, max_tokens:maxTokens, chat_template_kwargs:{ enable_thinking:false } }
-                   : { messages, temperature:0.2, max_tokens:maxTokens, ...(effort === 'default' ? {} : { reasoning_effort: effort || 'low' }), ...(OWNER && settings.orModel && settings.orModel !== 'base' ? { model:settings.orModel } : {}) };
+                   : { messages, temperature:0.2, max_tokens: OWNER && /^feather:/.test(settings.orModel || '') ? Math.min(maxTokens, 8000) : maxTokens, ...(effort === 'default' ? {} : { reasoning_effort: effort || 'low' }), ...(OWNER && settings.orModel && settings.orModel !== 'base' ? { model:settings.orModel } : {}) };
   const headers = { 'Content-Type':'application/json', Authorization:'Bearer ' + (kag ? kag.k : LICENSE.key) };
   let stalls = 0;
   for(let wait = 0; ; wait++){

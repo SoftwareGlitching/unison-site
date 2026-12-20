@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261220-1645';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261220-1700';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -2555,7 +2555,7 @@ async function stream(c, depth){
   // filling the same bubble (up to 6 more parts), so long files and projects finish by themselves.
   const CONT = 'Continue exactly where your last message stopped, mid-sentence or mid-code if needed. Do not repeat anything or start over, and do not add an intro.';
   const firstMsgs = body.messages;
-  let stallTries = 0, contAt = 0, contFix = false;
+  let stallTries = 0, contAt = 0, contFix = false, endedOdd = 0;
   try{
    for(let pass = 0; ; pass++){
     finish = '';
@@ -2664,6 +2664,9 @@ async function stream(c, depth){
       // part of the reply arrived and then it went quiet: keep what came, and ask for the rest below
       finish = 'length';
     }
+    // your GPU's stream sometimes just ends mid-answer with no reason given (the tunnel or the session dropped it):
+    // treat that like a cut-off and carry on, instead of leaving half a sentence
+    if(gpu && !finish && acc && !/```\s*$|[.!?)]\s*$/.test(acc.trim())){ finish = 'length'; endedOdd = (endedOdd || 0) + 1; }
     if(finish === 'length' && acc && pass < (gpu ? 20 : 6)){
       shownLen = acc.length; mdLen = acc.length; tailNode = null;
       mc.innerHTML = md(acc) + '<span class="caret"></span>'; liveCode(mc);
@@ -2678,7 +2681,7 @@ async function stream(c, depth){
     if(!meta.eval_count && acc){
       meta = { eval_count: Math.round(acc.length/4), eval_duration:(performance.now()-t0)*1e6, est:true };
     }
-    const amsg = { role:'assistant', content:acc, model, t:Date.now(), stats: rate(meta), sources: lastU && lastU.web ? lastU.web.sources : undefined };
+    const amsg = { role:'assistant', content:acc, model, t:Date.now(), stats: rate(meta) + (OWNER && (endedOdd || (finish && finish !== 'stop' && finish !== 'length')) ? ' · ended: ' + (finish && finish !== 'length' ? finish : 'stream dropped' + (endedOdd > 1 ? ' ×' + endedOdd : '')) : ''), sources: lastU && lastU.web ? lastU.web.sources : undefined };
     delete c.partial; c.messages.push(amsg);
     try{ await projAfterReply(c, amsg); }catch(e){ toast('Project: ' + e.message, false); }
     persist();
@@ -3559,6 +3562,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
     clearInterval(dog);
     if(cut){ try{ rd.cancel(); }catch(e){} return { text, finish: 'aborted' }; }   // the caller saw it going wrong: stop early
     if(!text.trim() && think.trim()) text = think;     // some reasoning models put everything in their thoughts
+    if((kag || selfB) && !finish && text.trim() && !/```\s*$/.test(text.trim())) finish = 'length';   // your GPU's stream dropped mid-file: carry on
     return { text, finish };
   }
 }

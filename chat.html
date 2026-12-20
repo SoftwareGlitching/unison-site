@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261220-1600';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261220-1645';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -2561,7 +2561,17 @@ async function stream(c, depth){
     finish = '';
     contAt = acc.length;
     contFix = pass > 0 && (acc.match(/(^|\n)[ \t]*(```|~~~)/g) || []).length % 2 === 1;
-    if(pass > 0) body.messages = firstMsgs.concat([{ role:'assistant', content:acc }, { role:'user', content:CONT }]);
+    if(pass > 0){
+      if(gpu){
+        // your GPU's 32K can't take the chat + everything written so far again: send the instructions, your request
+        // and the END of the reply, so every part has room to write (instead of a few words each)
+        const sys = firstMsgs.filter(m=> m.role === 'system'), lastUser = firstMsgs.filter(m=> m.role === 'user').slice(-1);
+        const tail = acc.length > 9000 ? acc.slice(-9000) : acc;
+        body.messages = sys.concat(lastUser, [{ role:'assistant', content: tail }, { role:'user', content: CONT }]);
+      }else body.messages = firstMsgs.concat([{ role:'assistant', content:acc }, { role:'user', content:CONT }]);
+      if(selfG){ body.messages = kagMsgs(body.messages, settings.orModel); body.max_tokens = kagRoom(body.messages); }
+      else if(kag){ body.messages = kagMsgs(body.messages, kagId); body.max_tokens = kagRoom(body.messages); }
+    }
     let res;
     const tWake = Date.now();
     let freshSent = false;
@@ -2654,7 +2664,7 @@ async function stream(c, depth){
       // part of the reply arrived and then it went quiet: keep what came, and ask for the rest below
       finish = 'length';
     }
-    if(finish === 'length' && acc && pass < 6){
+    if(finish === 'length' && acc && pass < (gpu ? 20 : 6)){
       shownLen = acc.length; mdLen = acc.length; tailNode = null;
       mc.innerHTML = md(acc) + '<span class="caret"></span>'; liveCode(mc);
       lastByte = Date.now(); setPause(true);
@@ -3665,8 +3675,12 @@ async function buildProject(c, request, resumeFrom, editBase){
   const files = new Map();
   // Two model requests at a time for every stage (writing, adding missing files, repairs, updates) on every cloud
   // model, Nemotron included; one at a time on your own Kaggle GPU, which serves a single request at once.
-  const LANES = OWNER && /^kag:/.test(activeModel() || '') ? 1 : 2;
-  const BIG = LANES === 2;   // cloud models read up to 1M tokens: give them whole projects; your own GPU gets less
+  // your own GPU (connect code "kag:" or automatic "self:") holds 32K tokens and runs one reply at a time
+  const SMALL = OWNER && /^(kag|self):/.test(activeModel() || '');
+  // one file at a time (the owner's call): each file is written after the ones it links to, seeing their real code
+  const LANES = 1;
+  let contractFor = null;   // set once the plan exists: a short description of one file + the project's API
+  const BIG = !SMALL;   // cloud models read up to 1M tokens: give them whole projects; your own GPU gets less
   const pool = async (items, fn)=>{
     const q = items.slice(); let err = null;
     const lane = async ()=>{ while(q.length && !err && !myBuild.stop){ const it = q.shift(); try{ await fn(it); }catch(e){ err = err || e; } } };
@@ -3692,10 +3706,18 @@ async function buildProject(c, request, resumeFrom, editBase){
     let lastT = '';
     live.set(path, ()=> liveOf(lastT));
     let r = await callModel(ask, maxTok, note, (t)=>{ lastT = t; showBuild(); if(!checked && t.length > 900){ checked = true; if(early(t)) return 'abort'; } }), text = r.text;
-    for(let k = 0; k < 12 && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
-      note('continuing ' + (label || path) + '…');
+    for(let k = 0; k < (SMALL ? 30 : 12) && r.finish === 'length'; k++){      // cut off: ask it to carry on from the exact spot
+      note('continuing ' + (label || path) + '… (part ' + (k + 2) + ')');
       const before = text.replace(/\n```\s*$/, '');
-      r = await callModel([...ask, { role:'assistant', content: text }, { role:'user', content:'You were cut off. Continue exactly where you stopped, with no repetition and no fence or commentary: just the rest of the file.' }], maxTok, note,
+      // A 32K model can't take the whole request again plus everything written so far: that left it room for a
+      // few words per part, and the file stopped after one line. It gets a short request instead: the plan for this
+      // file, the other files' API, and the end of what it has written.
+      const contAsk = SMALL ? [{ role:'system', content: BUILD_SYS }, { role:'user', content:
+          'You are writing ' + path + ' for the project "' + name + '".' + (contractFor ? '\n' + contractFor(path) : '') +
+          '\n\nThis is the END of what you have written so far (the start is kept already):\n```\n' + before.slice(-9000) + '\n```\n\n' +
+          'Continue exactly where it stops: the very next characters, with no repetition, no fence and no commentary, until ' + path + ' is complete.' }]
+        : [...ask, { role:'assistant', content: text }, { role:'user', content:'You were cut off. Continue exactly where you stopped, with no repetition and no fence or commentary: just the rest of the file.' }];
+      r = await callModel(contAsk, maxTok, note,
         (t)=>{ lastT = before + t.replace(/^```[^\n]*\n/, ''); showBuild(); });
       text = text.replace(/\n```\s*$/, '') + r.text.replace(/^```[^\n]*\n/, '');
     }
@@ -3833,6 +3855,7 @@ async function buildProject(c, request, resumeFrom, editBase){
     plan.requirements = (Array.isArray(plan.requirements) ? plan.requirements : []).map(x=> String(x).trim().slice(0, 200)).filter(Boolean).slice(0, 40);
     const checklist = plan.requirements.length ? '\n\nTHE USER\'S CHECKLIST (every item must really work in the finished project; build the items that belong to this file completely):\n' + plan.requirements.map(x=> '- ' + x).join('\n') : '';
     const contract = (UB ? UB.contractText(plan) : planText) + checklist;
+    contractFor = p=>{ const f = (plan.files || []).find(x=> x.path === p); return 'What ' + p + ' is: ' + (f && f.purpose ? f.purpose : 'see the plan') + '\n\nThe project\'s files and what each exports and uses:\n' + contract.slice(0, 6000); };
     const writeList = UB ? UB.writeOrder(plan) : plan.files;
     order = plan.files.map(f=> f.path);
     header = '**' + name + '**: ' + (plan.summary || '') + '\n\nPlan (' + plan.files.length + ' files):\n' + planText + '\n';
@@ -4048,6 +4071,7 @@ async function buildProject(c, request, resumeFrom, editBase){
         finally{ inProg.delete(f.path); if(inProg.size) stepNote(); wake(); }
       }
     };
+    const isEntryF = f=> /\.(m?js|ts)$/i.test(f.path) && (/(^|\/)(main|app|game|index)\.(m?js|ts)$/i.test(f.path) || !plan.files.some(y=> (y.uses || []).some(u=> u.from === f.path)));
     const writeOne = async (f)=>{
       const deps = (f.uses || []).map(u=> u.from);
       const isPage = /\.html?$/i.test(f.path);
@@ -4056,8 +4080,11 @@ async function buildProject(c, request, resumeFrom, editBase){
       if(UB){
         const others = [...files.keys()].filter(p=> !deps.includes(p));
         ctx = apiCards(deps, 9000) + apiCards(isPage ? others : others.filter(p=> !/\.(css|md)$/i.test(p)), 6000);
-        let budget = 5000;
-        for(const p of deps){ const t = files.get(p); if(!t) continue; const block = '\n--- ' + p + ' (full) ---\n' + t; if(block.length > budget) continue; budget -= block.length; ctx += block; }
+        // linking: a cloud model gets the FULL code of every file this one uses (the entry script: of every script
+        // written so far), so names, ids and call signatures match exactly; your 32K GPU gets the short version
+        let budget = BIG ? 80000 : 5000;
+        const full = BIG && isEntryF(f) ? [...files.keys()].filter(p=> /\.(m?js|ts)$/i.test(p)) : deps;
+        for(const p of full){ const t = files.get(p); if(!t) continue; const block = '\n--- ' + p + ' (full) ---\n' + t; if(block.length > budget) continue; budget -= block.length; ctx += block; }
       } else {
         let budget = 14000;
         for(const [p, t] of files){ const block = '\n--- ' + p + ' ---\n' + t; if(block.length > budget) continue; budget -= block.length; ctx += block; }

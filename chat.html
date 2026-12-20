@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261220-1430';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261220-1600';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -2370,7 +2370,11 @@ async function stream(c, depth){
   // a short "earlier in this chat" summary.
   // Featherless's chat plan holds 32K tokens in all: about 15K of history + the reply has to fit inside it
   const fea = OWNER && /^feather:/.test(settings.orModel || '');
-  const histBudget = kag ? 36000 : fea ? 60000 : 160000;   // your GPU holds 32K tokens for question AND answer
+  // your GPU models started automatically ("self:", through UNISON Cloud) have the same 32K room as a connect-code
+  // session: sending 160K characters of chat left them room for ~30 words of answer ("<meta name=\"viewport", stop)
+  const selfG = OWNER && /^self:/.test(settings.orModel || '');
+  const gpu = kag || selfG;
+  const histBudget = gpu ? 36000 : fea ? 60000 : 160000;   // your GPU holds 32K tokens for question AND answer
   const squeeze = t=> String(t || '').replace(/```[^\n]*\n([\s\S]*?)```/g, (all, code)=>{
     const first = (code.split('\n')[0] || '').replace(/^\s*(\/\/|#|<!--|\/\*|--)\s*/, '').replace(/\s*(-->|\*\/)\s*$/, '').slice(0, 80);
     const n = code.split('\n').length; return n > 25 ? '[file' + (first ? ': ' + first : '') + ', ' + n + ' lines, written earlier]' : all; });
@@ -2413,7 +2417,7 @@ async function stream(c, depth){
     : lanM
     ? { model: lanM[1], messages:msgs, stream:true, temperature:Number(settings.temp) }
     : relay
-    ? { messages:msgs, temperature:Number(settings.temp), max_tokens: fea ? 8000 : 32000, ...(quickAsk(lastU) ? { reasoning_effort:'low' } : {}), ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
+    ? { messages: selfG ? kagMsgs(msgs, settings.orModel) : msgs, temperature:Number(settings.temp), max_tokens: selfG ? kagRoom(msgs) : fea ? 8000 : 32000, ...(quickAsk(lastU) ? { reasoning_effort:'low' } : {}), ...(OWNER && settings.orModel && settings.orModel !== 'base'? { model:settings.orModel } : {}) }
     : cloud
     ? { model, messages:msgs, stream:true, temperature:Number(settings.temp), usage:{include:true} }
     : { model, messages:msgs, stream:true, options:{ temperature:Number(settings.temp) } };
@@ -2525,13 +2529,13 @@ async function stream(c, depth){
       const d = j.choices?.[0]?.delta?.content;
       if(d){ acc += d;
         // your GPU now sends the model's text exactly as written: drop its (usually empty) thinking block
-        if(kag && /^\s*<think>/.test(acc)){ const e = acc.indexOf('</think>'); if(e >= 0){ think += acc.slice(0, e).replace(/^\s*<think>/, ''); acc = acc.slice(e + 8).replace(/^\s+/, ''); } } }
+        if(gpu && /^\s*<think>/.test(acc)){ const e = acc.indexOf('</think>'); if(e >= 0){ think += acc.slice(0, e).replace(/^\s*<think>/, ''); acc = acc.slice(e + 8).replace(/^\s+/, ''); } } }
       const dl = j.choices?.[0]?.delta || {};
       const r = dl.reasoning_content || dl.reasoning;
       // your GPU's abliterated Qwen sometimes opens a "<think>" in the MIDDLE of its answer; the server then files
       // the rest of the answer (the code) as hidden thinking and the reply looks cut off after one sentence. Once an
       // answer has started, anything more from your own GPU belongs to the answer.
-      if(r){ if(kag && acc) acc += r; else think += r; }
+      if(r){ if(gpu && acc) acc += r; else think += r; }
       if(dl.thinking) thinking = true;   // members: the model is thinking (its text is hidden)
       const fr = j.choices?.[0]?.finish_reason;
       if(fr) finish = fr;
@@ -2659,6 +2663,7 @@ async function stream(c, depth){
     break;
    }
     warmStop(); clearInterval(pauseTimer); setPause(false);
+    acc = acc.replace(/^\s*<think>[\s\S]*?<\/think>\s*/, '');   // a thinking block written into the answer
     if(!acc && think) acc = think;
     if(!meta.eval_count && acc){
       meta = { eval_count: Math.round(acc.length/4), eval_duration:(performance.now()-t0)*1e6, est:true };
@@ -3485,6 +3490,8 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
   const kag = kagId ? selfHosts()[kagId] : null;
   if(!kag && !(isCloud() && LICENSE && LICENSE.key)) throw new Error('The project builder needs UNISON Cloud (or your own GPU session).');
   const url = kag ? kag.u + '/v1/chat/completions' : SITE_CFG.cloud.replace(/\/+$/, '') + '/chat';
+  const selfB = OWNER && /^self:/.test(settings.orModel || '');
+  if(selfB){ messages = kagMsgs(messages, settings.orModel); maxTokens = Math.min(maxTokens, kagRoom(messages)); }
   const body = kag ? { model:'unison', messages:kagMsgs(messages, kagId), stream:true, temperature:0.2, max_tokens:Math.min(maxTokens, kagRoom(messages)), chat_template_kwargs:{ enable_thinking:false } }
                    // Featherless's Chat plan is for a person chatting, not automated traffic (its terms), and the builder
                    // fires many requests on its own, two at a time: builds with a Featherless model pick use base instead
@@ -3521,7 +3528,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
       for(const ln of lines){
         const t = ln.trim(); if(!t.startsWith('data:')) continue; const d = t.slice(5).trim(); if(d === '[DONE]') continue;
         try{ const j = JSON.parse(d); const ch = j.choices && j.choices[0]; if(!ch) continue;
-          if(ch.delta){ text += ch.delta.content || ''; if(kag && /^\s*<think>/.test(text) && text.includes('</think>')) text = text.slice(text.indexOf('</think>') + 8).replace(/^\s+/, ''); const rz = ch.delta.reasoning_content || ch.delta.reasoning || ''; if(kag && gotText) text += rz; else think += rz;
+          if(ch.delta){ text += ch.delta.content || ''; if((kag || selfB) && /^\s*<think>/.test(text) && text.includes('</think>')) text = text.slice(text.indexOf('</think>') + 8).replace(/^\s+/, ''); const rz = ch.delta.reasoning_content || ch.delta.reasoning || ''; if((kag || selfB) && gotText) text += rz; else think += rz;
             if(ch.delta.thinking || ch.delta.reasoning || ch.delta.reasoning_content) thinkN++; if(ch.delta.content) gotText = true;
             if(onText && ch.delta.content && onText(text) === 'abort') cut = true; }   // onText only stores the text: the screen draws it on its own
           if(ch.finish_reason) finish = ch.finish_reason;

@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261220-1900';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261221-0000';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1115,6 +1115,7 @@ const OWNER_EXTRAS = [
   // Owner rule: abliterated or no-refusal (uncensored) models only, plus top picks for coding or pentesting.
   ['base', 'UNISON base · what members get (Meta Muse Ember 1.1, free · photos go to Nemotron 3.5 Super VL)'],
   ['race:abl', '⚡ Fastest Uncensored — Auto-Race (trusted open-weight brains)'],
+  ['runpod:unison', 'your RunPod GPU · whatever model your pod is running (needs RUNPOD_URL + RUNPOD_KEY in UNISON Cloud) · paid by the hour while the pod runs'],
   ['orca:orca/orcacyber-flash-1.0', '★ best coding · 🛡 pentest · DeepSeek V4.1 Flash Abliterated · 748B · text + vision · OrcaRouter (paid)'],
   ['orca:orca/orcacyber-qwen3.8-flash-next', '★ coding · 🛡 pentest · Qwen3.8 Flash Next Abliterated · 177B MoE · text + vision · OrcaRouter (paid)'],
   // Always-on free coding picks (OpenRouter, open weights, no GPU wake-up). Free ids rotate: re-check monthly.
@@ -2399,7 +2400,7 @@ async function stream(c, depth){
   const fea = OWNER && /^feather:/.test(settings.orModel || '');
   // your GPU models started automatically ("self:", through UNISON Cloud) have the same 32K room as a connect-code
   // session: sending 160K characters of chat left them room for ~30 words of answer ("<meta name=\"viewport", stop)
-  const selfG = OWNER && /^self:/.test(settings.orModel || '');
+  const selfG = OWNER && /^(self|runpod):/.test(settings.orModel || '');
   const gpu = kag || selfG;
   const histBudget = gpu ? 36000 : fea ? 60000 : 160000;   // your GPU holds 32K tokens for question AND answer
   const squeeze = t=> String(t || '').replace(/```[^\n]*\n([\s\S]*?)```/g, (all, code)=>{
@@ -3550,7 +3551,7 @@ async function callModel(messages, maxTokens, onTick, onText, effort){
   const kag = kagId ? selfHosts()[kagId] : null;
   if(!kag && !(isCloud() && LICENSE && LICENSE.key)) throw new Error('The project builder needs UNISON Cloud (or your own GPU session).');
   const url = kag ? kag.u + '/v1/chat/completions' : SITE_CFG.cloud.replace(/\/+$/, '') + '/chat';
-  const selfB = OWNER && /^self:/.test(settings.orModel || '');
+  const selfB = OWNER && /^(self|runpod):/.test(settings.orModel || '');
   if(selfB){ messages = kagMsgs(messages, settings.orModel); maxTokens = Math.min(maxTokens, kagRoom(messages)); }
   const body = kag ? { model:'unison', messages:kagMsgs(messages, kagId), stream:true, temperature:0.2, max_tokens:Math.min(maxTokens, kagRoom(messages)), chat_template_kwargs:{ enable_thinking:false } }
                    // Featherless's Chat plan is for a person chatting, not automated traffic (its terms), and the builder
@@ -3727,7 +3728,7 @@ async function buildProject(c, request, resumeFrom, editBase){
   // Two model requests at a time for every stage (writing, adding missing files, repairs, updates) on every cloud
   // model, Nemotron included; one at a time on your own Kaggle GPU, which serves a single request at once.
   // your own GPU (connect code "kag:" or automatic "self:") holds 32K tokens and runs one reply at a time
-  const SMALL = OWNER && /^(kag|self):/.test(activeModel() || '');
+  const SMALL = OWNER && /^(kag|self|runpod):/.test(activeModel() || '');
   // one file at a time (the owner's call): each file is written after the ones it links to, seeing their real code
   const LANES = 1;
   let contractFor = null;   // set once the plan exists: a short description of one file + the project's API

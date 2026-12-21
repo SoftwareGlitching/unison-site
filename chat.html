@@ -4,7 +4,7 @@
 <script>if(window.top!==window.self){try{window.top.location=window.location.href}catch(e){document.documentElement.innerHTML=""}}</script>
 <script>/* Auto-update: installed apps (Android/iPhone home screen) can keep an old copy of this page.
    Check the live build number and, if this copy is older, reload the new one once. */
-(function(){var BUILD='20261220-1700';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+(function(){var BUILD='20261220-1900';try{fetch('build.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
 if(!j||!j.chat||j.chat===BUILD)return;var k='upd_'+j.chat;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
 location.replace(location.pathname+'?b='+encodeURIComponent(j.chat)+location.hash);}).catch(function(){});}catch(e){}})();</script>
 <meta charset="UTF-8">
@@ -1538,6 +1538,33 @@ function explainErrors(text, files){
   }
   return notes.join('\n');
 }
+// Patch edits: SEARCH/REPLACE blocks applied to a file. A 32K model can't read a whole project AND write back a
+// whole file (that is what cut files off, forgot code and "changed nothing"): it writes only the lines that change.
+function parsePatches(text){
+  const out = [], rx = /<{5,}\s*SEARCH[^\n]*\n([\s\S]*?)\n={5,}[^\n]*\n([\s\S]*?)\n?>{5,}\s*REPLACE/g;
+  for(const m of String(text).matchAll(rx)) out.push({ search: m[1], replace: m[2] });
+  return out;
+}
+function applyPatches(src, patches){
+  let text = src; const failed = [];
+  for(const p of patches){
+    if(!p.search.trim()){ text = text.replace(/\s*$/, '\n') + p.replace + '\n'; continue; }   // empty SEARCH: append
+    let i = text.indexOf(p.search);
+    if(i >= 0 && text.indexOf(p.search, i + 1) < 0){ text = text.slice(0, i) + p.replace + text.slice(i + p.search.length); continue; }
+    // not exact (or not unique): match line by line ignoring indentation and trailing spaces
+    const norm = x=> x.trim().replace(/\s+/g, ' ');
+    const L = text.split('\n'), S = p.search.split('\n').map(norm); while(S.length && !S[S.length - 1]) S.pop(); while(S.length && !S[0]) S.shift();
+    const hits = [];
+    if(S.length) for(let a = 0; a + S.length <= L.length; a++){ let ok = true; for(let b = 0; b < S.length; b++) if(norm(L[a + b]) !== S[b]){ ok = false; break; } if(ok) hits.push(a); }
+    if(hits.length === 1){ const a = hits[0]; L.splice(a, S.length, ...p.replace.split('\n')); text = L.join('\n'); continue; }
+    failed.push({ ...p, why: hits.length > 1 ? 'matches ' + hits.length + ' places' : 'not found' });
+  }
+  return { text, failed };
+}
+const PATCH_RULES = 'Reply ONLY with edit blocks in exactly this form (one block per change, as many as needed):\n' +
+  '<<<<<<< SEARCH\n(lines copied EXACTLY from the current file: a few lines, enough to be unique)\n=======\n(the new lines that replace them)\n>>>>>>> REPLACE\n' +
+  'Copy SEARCH lines exactly as they are in the file. To add code, SEARCH a nearby line and REPLACE it with that line plus the new code. ' +
+  'Make every change the request needs, completely (no placeholders, no "..."). No other text, no code fences.';
 // From a reply with several code blocks, the one that is this file.
 function pickFence(text, path, all){
   const blocks = [...String(text).matchAll(/```[^\n]*\n([\s\S]*?)(?:\n```|$)/g)].map(m=> m[1]);
@@ -2172,15 +2199,15 @@ function refreshBusy(){
   $('#stopbtn').style.display = on? 'flex':'none';
 }
 
-const EDIT_RX = /\b(fix|doesn'?t|does not|don'?t|didn'?t|isn'?t|is not|aren'?t|not work|won'?t|can'?t|broken|bug|error|crash|freez|glitch|stuck|change|add|remove|delete|get rid|make (it|the|this|them|my)|update|improve|replace|instead|should|move|resize|bigger|smaller|larger|colou?r|style|font|layout|button|menu|nav|header|footer|section|mobile|responsive|faster|slower|speed|sound|score|level|enemy|player|animation|dark mode|light mode)\w*/i;
+const EDIT_RX = /\b(white screen|black screen|blank|nothing (shows|happens|loads|works|appears)|empty|not (load|show|start|open|respond|moving|move)|wrong|missing|invisible|lag|laggy|still|again|same (thing|problem|issue)|fix|doesn'?t|does not|don'?t|didn'?t|isn'?t|is not|aren'?t|not work|won'?t|can'?t|broken|bug|error|crash|freez|glitch|stuck|change|add|remove|delete|get rid|make (it|the|this|them|my)|update|improve|replace|instead|should|move|resize|bigger|smaller|larger|colou?r|style|font|layout|button|menu|nav|header|footer|section|mobile|responsive|faster|slower|speed|sound|score|level|enemy|player|animation|dark mode|light mode)\w*/i;
 // the project in this chat that a message is asking to change, or null for a normal reply
 function projectToEdit(c, text){
   if(!EDIT_RX.test(text)) return null;
   if(/^\s*(what|why|how|where|when|who|which|explain|is it|does it|do you|can you explain)\b[\s\S]*\?\s*$/i.test(text) && !/\b(fix|change|add|make|update|remove)\b/i.test(text)) return null;   // a question about it
   let idx = -1;
-  for(let i = c.messages.length - 1; i >= 0 && i >= c.messages.length - 10; i--){
+  for(let i = c.messages.length - 1; i >= 0 && i >= c.messages.length - 80; i--){   // was the last 10: older projects were "forgotten"
     const m = c.messages[i]; if(m.role !== 'assistant' || m.err || m.building) continue;
-    if(m.builtFiles || filesFromText(m.content).size){ idx = i; break; }
+    if(m.builtFiles || (i >= c.messages.length - 10 && filesFromText(m.content).size)){ idx = i; break; }
   }
   if(idx < 0) return null;
   const files = projectAt(c, idx);
@@ -2394,7 +2421,7 @@ async function stream(c, depth){
   const photoFrom = recent.map((m, i)=> m.images && m.images.length ? i : -1).filter(i=> i >= 0).slice(-2)[0] ?? recent.length;
   recent = recent.map((m, i)=> m.images && m.images.length && i < photoFrom ? { ...m, images: undefined, content: (m.content || '') + ' [earlier photo]' } : m);
   recent = recent.concat(PROJ_EXTRA.get(c) || []);   // project files the AI asked for (never saved in chat history)
-  const sysText = [settings.sys, FOCUS, FILES, earlier, projContext(c), lastU && lastU.web ? lastU.web.ctx : ''].filter(Boolean).join('\n\n');
+  const sysText = [settings.sys, FOCUS, FILES, earlier, projContext(c), builtContext(c, gpu || fea), lastU && lastU.web ? lastU.web.ctx : ''].filter(Boolean).join('\n\n');
   const baseMsgs = sysText ? [{role:'system', content:sysText}, ...recent] : recent;
   const msgs = baseMsgs.map(m=>{
     if(m.role === 'user' && m.images && m.images.length){
@@ -3306,6 +3333,26 @@ function masked(path){
   PROJ_MASK.set(path, map); return text;
 }
 function unmask(path, text){ const map = PROJ_MASK.get(path) || []; return text.replace(/«secret-(\d+)»/g, (all, n)=> map[n - 1] !== undefined ? map[n - 1] : all); }
+// The project built in this chat, kept in every reply's context so the AI never "forgets" it after a few messages
+// (on your 32K GPU the history is short, and the files were the first thing to drop out). Small: the file list and
+// each file's real API. Big cloud models: the full files too, while they fit.
+function builtContext(c, small){
+  let idx = -1;
+  for(let i = c.messages.length - 1; i >= 0 && i >= c.messages.length - 80; i--){ const m = c.messages[i]; if(m.role === 'assistant' && !m.err && m.builtFiles){ idx = i; break; } }
+  if(idx < 0) return '';
+  const files = projectAt(c, idx); if(!files.size) return '';
+  const named = [...c.messages.slice(0, idx + 1)].reverse().find(m=> m.buildName), name = named ? named.buildName : 'the project';
+  const list = [...files].map(([p, t])=> p + ' (' + String(t).split('\n').length + ' lines)').join(', ');
+  let out = 'THE PROJECT IN THIS CHAT: "' + name + '", built and edited here. Files: ' + list + '.\n' +
+    'When the user talks about "it", "the game", "the site" or an error, they mean this project. Changes to it are made by the project builder; ' +
+    'if the user wants a change, say briefly what you will change, and they can ask for it (or say "fix it").';
+  let budget = small ? 5000 : 60000;
+  const UBx = window.UBuild;
+  for(const [p, t] of files){ if(/\.md$/i.test(p)) continue;
+    const block = !small && String(t).length < 20000 ? '\n--- ' + p + ' ---\n' + t : (UBx ? '\n--- ' + p + ' (its API) ---\n' + UBx.apiSummary(p, String(t)) : '');
+    if(!block || block.length > budget) continue; budget -= block.length; out += block; }
+  return out;
+}
 function projContext(c){
   if(!PROJ || !OWNER) return '';
   const paths = [...PROJ.files.keys()].sort();
@@ -3883,8 +3930,34 @@ async function buildProject(c, request, resumeFrom, editBase){
       removed.push(p); };
     const removed = [];
     const fixPath = p=>{ p = cleanPath(p || ''); if(files.has(p)) return p; const hit = [...files.keys()].filter(q=> q.split('/').pop() === p.split('/').pop()); return hit.length === 1 ? hit[0] : p; };
+    // your 32K GPU: change a file with small exact edits, seeing the other files' API (not their whole code)
+    const patchOne = async (t, extra, tries)=>{
+      const curT = files.get(t.path) || '';
+      const others = [...files.keys()].filter(p=> p !== t.path && !/\.md$/i.test(p));
+      const ctx = apiCards(others, 7000);
+      const r = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
+        'Project ' + name + '. Files: ' + [...files.keys()].join(', ') + '. Their real API:' + ctx +
+        '\n\nThe user asked: "' + request + '"' + (why ? '\nThe cause and the fix: ' + why : '') +
+        '\nWhat to change in ' + t.path + ': ' + t.what + (extra || '') + '\n\nThe current ' + t.path + ':\n```\n' + curT + '\n```\n\n' + PATCH_RULES }], 6000, note,
+        (tx)=>{ live.set(t.path, tx.slice(-4000)); showBuild(); });
+      live.delete(t.path);
+      const patches = parsePatches(r.text);
+      if(!patches.length){ if(!tries) return patchOne(t, '\nYOUR LAST REPLY HAD NO EDIT BLOCKS. Use exactly the <<<<<<< SEARCH / ======= / >>>>>>> REPLACE form.', 1); return false; }
+      const res = applyPatches(curT, patches);
+      if(res.failed.length && !tries){
+        if(res.text !== curT) files.set(t.path, res.text);   // keep the edits that did apply
+        return patchOne(t, '\nSome of your edits could not be applied because their SEARCH text is not in the file:\n' +
+          res.failed.map(f=> '- (' + f.why + ')\n' + f.search.slice(0, 600)).join('\n') + '\nRedo ONLY those, copying SEARCH lines exactly from the current file below.', 1);
+      }
+      if(res.text === curT) return false;
+      files.set(t.path, res.text); if(showOnly) showOnly.add(t.path);
+      note('edited ' + t.path + ' (' + patches.length + ' change' + (patches.length === 1 ? '' : 's') + ')');
+      renderBuilt(); keepBuilt(msg, files); persist(); paintBuild();
+      return true;
+    };
     const one = async (t, extra)=>{
-      let ctx = '', budget = BIG ? 200000 : 50000;
+      if(SMALL && !t.isNew && (files.get(t.path) || '').length <= 45000){ if(await patchOne(t, extra)) return; note('those edits did not apply, rewriting ' + t.path + '…'); }
+      let ctx = '', budget = BIG ? 200000 : 12000;
       const rank = p=> (t.what.includes(p.split('/').pop()) ? 0 : /\.html?$/i.test(p) ? 1 : /\.css$/i.test(p) ? 2 : 3);
       for(const p of [...files.keys()].filter(p=> p !== t.path && !/\.md$/i.test(p)).sort((a, b)=> rank(a) - rank(b))){
         const txt = files.get(p), block = '\n--- ' + p + ' ---\n' + txt;
@@ -3894,7 +3967,7 @@ async function buildProject(c, request, resumeFrom, editBase){
       const body = await generate([{ role:'system', content: BUILD_SYS }, { role:'user', content:
         'Project ' + name + '. The other files, as they are now:' + ctx + '\n\nThe user asked: "' + request + '"' + (webCtx ? webCtx.slice(0, 7000) : '') + (why ? '\nThe cause and the fix: ' + why : '') +
         '\nWhat to do in ' + t.path + ': ' + t.what + (extra || '') + modRule + '\n\n' +
-        (t.isNew ? 'Write the COMPLETE new file ' + t.path + '.' : 'Here is the current ' + t.path + ':\n```\n' + curT.slice(0, 90000) + '\n```\n\nRewrite the COMPLETE updated ' + t.path + '.') +
+        (t.isNew ? 'Write the COMPLETE new file ' + t.path + '.' : 'Here is the current ' + t.path + ':\n```\n' + curT.slice(0, BIG ? 90000 : 40000) + '\n```\n\nRewrite the COMPLETE updated ' + t.path + '.') +
         ' Keep everything else in it working exactly as it does now and change only what this needs. Use the real names, ids, classes and paths from the other files. ' +
         'Write out the ENTIRE file: never "...", "rest unchanged" or "existing code here" placeholders, because your reply replaces the file exactly as written. Reply with only one fenced code block containing the whole file.' }], t.path, 'the change to ' + t.path);
       // a reply that dropped part of the file ("// ... rest of the code unchanged") would delete working code: ask again
@@ -3910,7 +3983,7 @@ async function buildProject(c, request, resumeFrom, editBase){
       //     missing or never called gets one more targeted round, so "add obstacles" means obstacles you can see.
       for(let rr = 0; rr < (BIG ? 3 : 2); rr++){
         note('checking that it does what you asked…');
-        let view = '', vb = BIG ? 300000 : 60000;   // the reviewer sees the whole project (it once judged from the CSS alone)
+        let view = '', vb = BIG ? 300000 : 24000;   // the reviewer sees the whole project (it once judged from the CSS alone)
         for(const [p, t] of [...files].sort((a, b)=> (showOnly ? showOnly.has(b[0]) - showOnly.has(a[0]) : 0))){ if(/\.md$/i.test(p) && !wrongFile(p, t, [])) continue;
           const block = '\n--- ' + p + ' ---\n' + t; if(block.length <= vb){ view += block; vb -= block.length; } else if(UB) view += '\n--- ' + p + ' (its API) ---\n' + UB.apiSummary(p, t); }
         const rv = await callModel([{ role:'system', content: BUILD_SYS }, { role:'user', content:
@@ -4195,6 +4268,11 @@ async function buildProject(c, request, resumeFrom, editBase){
           for(const pr of it.problems) for(const q of files.keys()) if(q !== it.path && pr.includes(q)) related.add(q);
           if(/\.(m?js)$/i.test(it.path)) for(const im of UB.jsImports(cur)){ const r = UB.resolveRef(it.path, im.ref); if(files.has(r)) related.add(r); }
           if(/\.html?$/i.test(it.path)) for(const q of files.keys()) if(/\.(m?js)$/i.test(q)) related.add(q);
+          // your 32K GPU fixes with small exact edits (a whole-file rewrite didn't fit and came back cut off)
+          if(SMALL && cur.length <= 45000 && !it.problems.some(x=> /holds the code of/.test(x))){
+            const ok = await patchOne({ path: it.path, what: 'Fix these problems an automatic check found (find the exact line, trace the cause to where the value is created, fix that root cause):\n' + it.problems.map(x=> '- ' + x).join('\n') });
+            if(ok){ fixing.delete(it.path); fixedN++; if(fixing.size) fixNote(); return; }
+          }
           const body = await generate([{ role:'system', content: BUILD_SYS }, { role:'user', content:
             'Project ' + name + '. Request: ' + request + '\nThe contract:\n' + contract + '\n' +
             '\nThe real API of the files ' + it.path + ' works with:' + apiCards([...related], 12000) + '\n\n' + jsRule +
